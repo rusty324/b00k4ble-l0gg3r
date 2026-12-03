@@ -204,10 +204,13 @@ function mergeRecs(kind, ids) {
   return ids.map(id => collectionArray(kind).find(r => r.id === id)).filter(Boolean);
 }
 
-function openMergeDialog(kind, ids) {
+// opts.done(merged | null): where to go afterwards (default: back to the
+// duplicates list). The selection bar's Merge passes its own.
+function openMergeDialog(kind, ids, opts = {}) {
   const recs = mergeRecs(kind, ids);
   if (recs.length < 2) return;
-  _merge = { kind, ids };
+  _merge = { kind, ids, done: opts.done || (() => openDuplicates()) };
+  document.getElementById('dupesModal').classList.add('open');
   const survivor = mergeSurvivor(recs);
   const preview = mergeRecords(kind, survivor, recs.filter(r => r !== survivor));
   const differs = (label, vals, shown, won) => new Set(vals.map(String)).size > 1
@@ -238,16 +241,22 @@ function openMergeDialog(kind, ids) {
     ${setLike.map(e => `<label class="merge-set"><input type="checkbox" checked data-set-edition="${esc(e)}">
       Treat “${esc(e)}” as a set, not an edition</label>`).join('')}
     <div class="detail-actions"><span class="detail-spacer"></span>
-      <button type="button" class="btn" onclick="openDuplicates()">Cancel</button>
+      <button type="button" class="btn" onclick="cancelMerge()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="confirmMerge()">Merge</button></div>`;
+}
+
+function cancelMerge() {
+  const done = _merge?.done || (() => openDuplicates());
+  _merge = null;
+  done(null);
 }
 
 function confirmMerge() {
   if (!_merge) return;
-  const { kind, ids } = _merge;
+  const { kind, ids, done } = _merge;
   _merge = null;
   const recs = mergeRecs(kind, ids);
-  if (recs.length < 2) return openDuplicates();
+  if (recs.length < 2) return done(null);
   const asSets = [...document.querySelectorAll('#dupesBody [data-set-edition]')].filter(b => b.checked).map(b => b.dataset.setEdition);
   const picked = f => document.querySelector(`#dupesBody input[name="merge-${f}"]:checked`)?.value;
   const survivor = mergeSurvivor(recs);
@@ -258,7 +267,7 @@ function confirmMerge() {
   else if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
   else { videoGames = keep(videoGames); saveGames(); }
   renderPage();
-  openDuplicates();
+  done(merged);
 }
 
 // Kept for the media suite and any caller from before the dialog.

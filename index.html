@@ -875,6 +875,8 @@
     <select id="bulkStatus" class="sort-select bulk-act" aria-label="Set status of selected" onchange="bulkSetStatus(this.value)"></select>
     <button type="button" class="btn btn-sm bulk-act" onclick="openBulkGenre('add')">+ Genre</button>
     <button type="button" class="btn btn-sm bulk-act" onclick="openBulkGenre('remove')">− Genre</button>
+    <button type="button" class="btn btn-sm bulk-act bulk-books" id="bulkSeriesBtn" onclick="openBulkSeries()" hidden>Set series</button>
+    <button type="button" class="btn btn-sm bulk-act" id="bulkMergeBtn" onclick="bulkMerge()" title="Merge the selected into one title, keeping every copy">Merge</button>
     <button type="button" class="btn btn-sm bulk-act bulk-games" id="bulkStoreBtn" onclick="openBulkStore('store')" hidden>Set store</button>
     <button type="button" class="btn btn-sm bulk-act bulk-games" id="bulkOpensBtn" onclick="openBulkStore('opensIn')" hidden>Set opens in</button>
     <button type="button" class="btn btn-sm btn-danger bulk-act" onclick="bulkDelete()">Delete</button>
