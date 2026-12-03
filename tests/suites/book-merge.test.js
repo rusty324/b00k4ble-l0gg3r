@@ -38,6 +38,13 @@ const BOOKS = [
   check('both ways of writing the author are offered', await page.locator('input[name="merge-author"]').count() === 2);
   await page.locator('.merge-choice label', { hasText: 'The Hobbit' }).click();
   await page.locator('.merge-choice label', { hasText: 'J.R.R. Tolkien' }).click();
+  const looks = await page.locator('.merge-choice').first().locator('label').evaluateAll(ls => ls.map(l => {
+    const c = getComputedStyle(l); return { text: l.textContent.trim(), bg: c.backgroundColor, w: c.fontWeight, up: c.textTransform };
+  }));
+  const on = looks.find(l => l.text === 'The Hobbit'), off = looks.find(l => l.text !== 'The Hobbit');
+  check('the chosen title stays visibly selected; the other does not', on && off && on.bg !== off.bg && +on.w > +off.w, JSON.stringify(looks));
+  check('the summary line names the chosen title', await page.textContent('#mergeKeepTitle') === 'The Hobbit');
+  check('choices are shown as written, not in capitals', looks.every(l => l.up === 'none'));
   await page.click('#dupesBody .detail-actions button:has-text("Merge")'); await page.waitForTimeout(300);
 
   const after = await page.evaluate(() => books.map(b => ({ ...b, _searchStr: undefined })));

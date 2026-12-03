@@ -223,7 +223,7 @@ function openMergeDialog(kind, ids) {
     if (distinct.length < 2) return '';
     const cur = String(survivor[field] || '').trim();
     return `<fieldset class="merge-choice"><legend>${label}</legend>${distinct.map(v => `<label>
-      <input type="radio" name="merge-${field}" value="${esc(v)}"${v === cur ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</fieldset>`;
+      <input type="radio" name="merge-${field}" value="${esc(v)}"${v === cur ? ' checked' : ''}${field === 'title' ? ' onchange="document.getElementById(\'mergeKeepTitle\').textContent = this.value"' : ''}> ${esc(v)}</label>`).join('')}</fieldset>`;
   };
   const choices = choice('title', 'Keep which title?', recs.map(r => r.title)) +
     (kind === 'books' ? choice('author', 'Keep which author?', recs.map(r => r.author)) : '');
@@ -231,7 +231,7 @@ function openMergeDialog(kind, ids) {
   const copies = preview.copies || [];
   document.getElementById('dupesBody').innerHTML = `
     <div class="modal-title" id="dupesTitle">Merge into one title</div>
-    <p>Keeps <strong>${esc(survivor.title)}</strong>${survivor.year ? ` (${esc(String(survivor.year))})` : ''} with
+    <p>Keeps <strong id="mergeKeepTitle">${esc(survivor.title)}</strong>${survivor.year ? ` (${esc(String(survivor.year))})` : ''} with
       ${copies.length} cop${copies.length === 1 ? 'y' : 'ies'}; the other ${recs.length - 1 === 1 ? 'entry is' : `${recs.length - 1} entries are`} removed.</p>
     ${disagreements ? `<p class="hint">Where they disagreed:</p><ul class="merge-diffs">${disagreements}</ul>` : ''}
     ${choices}
