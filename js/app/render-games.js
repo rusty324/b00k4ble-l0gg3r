@@ -61,7 +61,7 @@ function hcardPoster(url, title, size) {
 // What the search box matches against (shared with the filters sheet's counts).
 const gameSearchText = g => [g.title, gamePlatformText(g),
   ...(g.copies || []).flatMap(c => [c.store && storeLabel(c.store), c.opensIn && storeLabel(c.opensIn), c.edition, c.set]).filter(Boolean),
-  ...(g.dlc || []).map(d => d.name), g.year, ...(g.genre || [])].join(' ');
+  ...(g.dlc || []).map(d => d.name), g.year, g.series, g.subseries, ...(g.genre || [])].filter(Boolean).join(' ');
 
 // listOnly: replace just the results container, leaving the toolbar (and
 // the focused search input inside it) intact — used by the search path.
@@ -167,7 +167,7 @@ function renderGames(listOnly = false) {
         <div class="book-row-content">
           <div class="book-row-title">${esc(g.title)}</div>
           <div class="book-row-meta">
-            <div class="book-row-author">${g.year ? esc(String(g.year)) : ''}</div>
+            <div class="book-row-author">${esc([g.year, seriesLine(g)].filter(Boolean).join(' · '))}</div>
             <div class="book-row-badges">
               <span class="badge ${statusClass('games', g.status)}">${esc(statusLabel('games', g.status))}</span>
               ${gamePlatformBadges(g)}
@@ -194,6 +194,7 @@ function renderGames(listOnly = false) {
         <div class="hcard-body">
           <div class="book-title">${esc(g.title)}</div>
           ${g.year ? `<div class="hcard-sub">${esc(String(g.year))}</div>` : ''}
+          ${g.series ? `<div class="hcard-sub hcard-series">📚 ${esc(seriesLine(g))}</div>` : ''}
           <div class="book-meta">
             <span class="badge ${statusClass('games', g.status)}">${esc(statusLabel('games', g.status))}</span>
             ${gamePlatformBadges(g)}

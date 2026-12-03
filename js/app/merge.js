@@ -63,7 +63,7 @@ function mergeRecords(kind, target, sources, opts = {}) {
         if (out[k] == null || out[k] === '' || (Array.isArray(out[k]) && !out[k].length)) out[k] = v;
       }
     }
-    for (const k of ['year', 'posterUrl', 'coverUrl', 'tmdbId', 'blurb']) if ((out[k] == null || out[k] === '') && r[k] != null && r[k] !== '') out[k] = r[k];
+    for (const k of ['year', 'posterUrl', 'coverUrl', 'tmdbId', 'blurb', 'series', 'subseries']) if ((out[k] == null || out[k] === '') && r[k] != null && r[k] !== '') out[k] = r[k];
     if ((r.seasonCount || 0) > (out.seasonCount || 0)) out.seasonCount = r.seasonCount;
     if ((r.rating || 0) > (out.rating || 0)) out.rating = r.rating;
     if (statusRank(kind, r.status) < statusRank(kind, out.status)) out.status = r.status;

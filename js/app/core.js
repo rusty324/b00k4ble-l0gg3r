@@ -147,7 +147,7 @@ function applyLinks(obj, raw) {
 // whether or not it was touched, so without this a book edited once picks up
 // isbn:"", asin:"", coverUrl:"" and notes:"" for good — carried in every
 // export and every push after that. An empty field is absence, not a value.
-const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished'];
+const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished', 'subseries'];
 
 function dropEmpty(obj) {
   for (const k of OPTIONAL_TEXT) {
@@ -402,6 +402,22 @@ const seriesKey = textKey;
 // not outvote what is being typed over it.
 const seriesSpellings = (excludeId = null) =>
   preferredSpellings(books.filter(b => b.id !== excludeId).map(b => splitSeries(b.series).name));
+
+// Books, Movies & TV and Games all have a series, and within it an optional
+// sub-series ("Cosmere #4" with "Mistborn #2"): two "Name #N" strings,
+// `series` and `subseries`, each read through splitSeries. The number in the
+// series orders the whole series; the one in the sub-series orders just it.
+const SERIES_KINDS = ['books', 'media', 'games'];
+const seriesText = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
+// One spelling per name, as seriesSpellings, for any kind and either field.
+const seriesSpellingsOf = (kind, field = 'series', excludeId = null) =>
+  preferredSpellings(collectionArray(kind).filter(r => r.id !== excludeId).map(r => splitSeries(r[field]).name));
+// "Cosmere #4 · Mistborn #2" — how a card and a detail sheet show it.
+function seriesLine(r) {
+  return [r.series, r.subseries].map(seriesText).filter(Boolean).join(' · ');
+}
+// "Name #N", or just "Name", or '' with no name.
+const joinSeries = (name, number) => (name ? (number !== '' && number != null ? `${name} #${number}` : name) : '');
 
 // Gaps in a series the user chose to stop being told about ("What am I
 // missing?" → Ignore). Kept on the series's books themselves, so it syncs
@@ -806,7 +822,8 @@ function normalizeBook(b) {
     : [];
 
   const title  = b.title  != null ? String(b.title)  : '';
-  const series = b.series ? String(b.series) : '';
+  const series = seriesText(b.series);
+  const subseries = series ? seriesText(b.subseries) : '';
   // What you hold: one copy per edition — its format, and the identifiers
   // and narrator that belong to that edition rather than to the book.
   let copies = normalizeBookCopies(b, formats);
@@ -816,7 +833,7 @@ function normalizeBook(b) {
   if (!copies.length && Array.isArray(b.copies) && /^\/api\/items\//.test(String(b.coverUrl || ''))) copies = [{ id: 'audio-1', format: 'audio' }];
   // Kept only while the book is Read, like a narrator only while it is an audiobook.
   const finished = status === 'read' ? normalizeFinished(b.finished) : '';
-  const _searchStr = searchFold([title, author, series, finished, ...genre,
+  const _searchStr = searchFold([title, author, series, subseries, finished, ...genre,
     ...copies.flatMap(c => [c.isbn, c.asin, c.narrator, c.edition, c.set])].filter(Boolean).join(' '));
 
   // Clamp rating to 0–5; out-of-range values (e.g. from imported JSON) cause
@@ -824,7 +841,7 @@ function normalizeBook(b) {
   const rating = Number.isFinite(+b.rating) ? Math.max(0, Math.min(5, Math.round(+b.rating))) : 0;
 
   const book = dropEmpty(applyLinks({
-    ...b, id: normalizeId(b.id), title, series, author, finished, status, genre, rating, _searchStr,
+    ...b, id: normalizeId(b.id), title, series, subseries, author, finished, status, genre, rating, _searchStr,
   }, b.links));
   // Copies are the record — kept even when empty, since a book with no
   // `copies` at all reads as one from before them (and becomes Physical).
@@ -1050,12 +1067,15 @@ function normalizeVideoGame(g) {
     id: normalizeId(g.id),
     title: g.title != null ? String(g.title) : '',
     status: g.status || 'want',
+    series: seriesText(g.series),
+    subseries: seriesText(g.series) ? seriesText(g.subseries) : '',
     genre,
     rating: Number.isFinite(+g.rating) ? Math.max(0, Math.min(5, Math.round(+g.rating))) : 0,
     ...(g.coverUrl != null ? { coverUrl: String(g.coverUrl) } : {}),
   }, g.links));
   // `copies` is the record; the old `platforms` (and before it `platform`
   // and `formats`) are only read, to migrate (platformsOf() derives them).
+  if (!game.series) delete game.series;   // books always carry one; films and games only when set
   const copies = normalizeGameCopies(g);
   game.copies = copies;
   delete game.platforms;
@@ -1200,6 +1220,8 @@ function normalizeMediaItem(m) {
     title: m.title != null ? String(m.title) : '',
     type: m.type || 'movie',
     status: m.status === 'watching' ? 'watched' : (m.status || 'want'),
+    series: seriesText(m.series),
+    subseries: seriesText(m.series) ? seriesText(m.subseries) : '',
     genre,
     rating: Number.isFinite(+m.rating) ? Math.max(0, Math.min(5, Math.round(+m.rating))) : 0,
     ...(m.posterUrl != null ? { posterUrl: String(m.posterUrl) } : {}),
@@ -1208,6 +1230,7 @@ function normalizeMediaItem(m) {
 
   // Copies are the record. The old `formats` and `editions` are read once, to
   // migrate a record from before copies, and no longer stored (formatsOf()).
+  if (!item.series) delete item.series;
   const copies = normalizeMediaCopies(m, formats);
   if (copies.length) item.copies = copies; else delete item.copies;
   delete item.formats;

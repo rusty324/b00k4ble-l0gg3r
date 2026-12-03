@@ -225,7 +225,7 @@ function render() {
         ${coverHtml}
         <div class="book-title">${esc(b.title)}</div>
         ${b.author ? `<div class="book-author">${esc(b.author)}</div>` : ''}
-        ${b.series ? `<div class="book-series">📖 ${esc(b.series)}</div>` : ''}
+        ${b.series ? `<div class="book-series">📖 ${esc(seriesLine(b))}</div>` : ''}
         <div class="book-meta">
           ${fmtBadges}
           <span class="badge ${statusClass('books', b.status)}">${esc(statusText(b))}</span>
