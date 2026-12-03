@@ -27,7 +27,15 @@ async function launch(opts = {}) {
   // is about the worker asks for it with { serviceWorkers: 'allow' } and uses
   // no sync.
   const newContext = browser.newContext.bind(browser);
-  browser.newContext = (o = {}) => newContext({ serviceWorkers: 'block', ...o });
+  // The Add/Edit forms open in tabs (js/app/form-tabs.js), which hide the
+  // fields of the other tabs. Suites fill fields all over a form, so they
+  // see it whole ("All", as a user can choose) unless they pass
+  // { formTabs: true } to test the tabs themselves.
+  browser.newContext = async ({ formTabs, ...o } = {}) => {
+    const ctx = await newContext({ serviceWorkers: 'block', ...o });
+    if (!formTabs) await ctx.addInitScript(() => { try { if (localStorage.getItem('formTabsAll') === null) localStorage.setItem('formTabsAll', '1'); } catch { /* no storage */ } });
+    return ctx;
+  };
   const newPage = browser.newPage.bind(browser);
   browser.newPage = async (o = {}) => (await browser.newContext(o)).newPage();
   return browser;

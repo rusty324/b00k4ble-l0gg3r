@@ -200,7 +200,7 @@
         </div>
         <input type="text" class="plain" id="f-seriesIndex" placeholder="#" style="width:56px;flex-shrink:0" autocomplete="off">
       </div>
-      <div class="series-row">
+      <div class="series-field-row">
         <input type="text" class="plain" id="f-subseries" placeholder="Sub-series" autocomplete="off" list="f-dl-subseries" aria-label="Sub-series">
         <input type="text" class="plain series-num" id="f-subseriesIndex" placeholder="#" autocomplete="off" aria-label="Number in the sub-series">
       </div>
@@ -406,12 +406,12 @@
 
     <div class="form-group">
       <label>Series <span class="opt">(optional)</span></label>
-      <div class="series-row">
+      <div class="series-field-row">
         <input type="text" class="plain" id="m-series" placeholder="Series" autocomplete="off" list="m-dl-series" aria-label="Series">
         <input type="text" class="plain series-num" id="m-seriesIndex" placeholder="#" autocomplete="off" aria-label="Number in the series">
       </div>
       <datalist id="m-dl-series"></datalist>
-      <div class="series-row">
+      <div class="series-field-row">
         <input type="text" class="plain" id="m-subseries" placeholder="Sub-series" autocomplete="off" list="m-dl-subseries" aria-label="Sub-series">
         <input type="text" class="plain series-num" id="m-subseriesIndex" placeholder="#" autocomplete="off" aria-label="Number in the sub-series">
       </div>
@@ -578,12 +578,12 @@
 
     <div class="form-group">
       <label>Series <span class="opt">(optional)</span></label>
-      <div class="series-row">
+      <div class="series-field-row">
         <input type="text" class="plain" id="g-series" placeholder="Series" autocomplete="off" list="g-dl-series" aria-label="Series">
         <input type="text" class="plain series-num" id="g-seriesIndex" placeholder="#" autocomplete="off" aria-label="Number in the series">
       </div>
       <datalist id="g-dl-series"></datalist>
-      <div class="series-row">
+      <div class="series-field-row">
         <input type="text" class="plain" id="g-subseries" placeholder="Sub-series" autocomplete="off" list="g-dl-subseries" aria-label="Sub-series">
         <input type="text" class="plain series-num" id="g-subseriesIndex" placeholder="#" autocomplete="off" aria-label="Number in the sub-series">
       </div>
@@ -981,6 +981,7 @@
 <script src="js/app/sync-resolver.js"></script>
 <script src="js/app/bulk-edit.js"></script>
 <script src="js/app/series-editor.js"></script>
+<script src="js/app/form-tabs.js"></script>
 <script src="js/app/series-view.js"></script>
 <script src="js/app/set-view.js"></script>
 <script src="js/app/cover-files.js"></script>

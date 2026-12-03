@@ -522,10 +522,10 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .bulk-check:has(input:disabled) { opacity: 0.5; }
 .bulk-series-start { width: 6rem !important; }
 /* Series and sub-series fields: a name and its number (#) side by side. */
-.series-row { display: flex; gap: 0.5rem; align-items: flex-start; margin-top: 0.4rem; }
-.series-row:first-of-type { margin-top: 0; }
-.series-row > input:first-child { flex: 1; min-width: 0; }
-.series-row .series-num { width: 56px !important; flex-shrink: 0; }
+.series-field-row { display: flex; gap: 0.5rem; align-items: flex-start; margin-top: 0.4rem; }
+.series-field-row:first-of-type { margin-top: 0; }
+.series-field-row > input:first-child { flex: 1; min-width: 0; }
+.series-field-row .series-num { width: 56px !important; flex-shrink: 0; }
 
 /* ─── Series editor (js/app/series-editor.js) ─────────────────────── */
 .sed-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -556,3 +556,13 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
   #seriesEdBody .detail-actions .btn:not(.btn-danger) { flex: 1; }
 }
 .sed-subnum:empty { display: none; }
+
+/* ─── Add/Edit form tabs (js/app/form-tabs.js) ─────────────────────── */
+.form-tabs { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; position: sticky; top: -1.75rem; z-index: 3;
+  margin: -0.5rem -1.75rem 1rem; padding: 0.5rem 1.75rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+.form-tabs::-webkit-scrollbar { display: none; }
+.form-tab { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.45rem 0.7rem; font: inherit;
+  font-size: 14px; color: var(--text-muted); cursor: pointer; border-radius: 0; }
+.form-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--amber-600); font-weight: 600; }
+.form-tab:focus-visible { outline: 2px solid var(--amber-200); outline-offset: -2px; }
+.form-tab-hidden { display: none !important; }
