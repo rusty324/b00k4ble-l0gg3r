@@ -1,11 +1,12 @@
-// merge.js — several records of the same title folded into one (Movies & TV
-// and Games). Used by Find duplicates → Merge and by the add forms' "Add as
+// merge.js — several records of the same title folded into one (Books,
+// Movies & TV and Games). Used by Find duplicates → Merge and by the add forms' "Add as
 // another copy". The survivor keeps its fields; the others add their copies
 // and fill its blanks. The merged-away records are then deleted by the
 // caller, which leaves tombstones so other devices drop them too.
 
 // Most advanced first; anything unlisted counts as least.
 const STATUS_RANK = {
+  books: ['read', 'reading', 'want', 'not-interested'],
   media: ['watched', 'want', 'not-interested'],
   games: ['completed', 'playing', 'on-hold', 'want', 'not-interested'],
 };
@@ -18,7 +19,9 @@ function mergeSurvivor(recs) {
 }
 
 // Two copies that say the same thing: one is enough.
-const copyKey = (kind, c) => [c.format, kind === 'games' ? c.platform : '', c.store || '', c.edition || '', c.set || ''].map(textKey).join('|');
+const copyKey = (kind, c) => kind === 'books'
+  ? [c.format, c.isbn || '', c.asin || '', c.edition || '', c.set || ''].map(textKey).join('|')
+  : [c.format, kind === 'games' ? c.platform : '', c.store || '', c.edition || '', c.set || ''].map(textKey).join('|');
 
 // Editions that read like a set ("… Collection"): offered to the user as a set.
 const SET_WORD_RE = new RegExp(`\\b(?:${SET_WORDS.map(w => w.replace(/ /g, '\\s+')).join('|')})\\b`, 'i');
@@ -26,9 +29,13 @@ function setLikeEditions(recs) {
   return [...new Set(recs.flatMap(r => (r.copies || []).map(c => c.edition).filter(e => e && SET_WORD_RE.test(e))))];
 }
 
-// opts.asSets: edition texts to move to `set`.
+// Book fields merged by their own rule, not "fill the survivor's blanks".
+const BOOK_OWN_FIELDS = new Set(['id', 'copies', 'notes', 'genre', 'links', 'notDuplicateOf', '_searchStr', 'status', 'rating', 'title', 'author']);
+
+// opts.asSets: edition texts to move to `set`. opts.title / opts.author: the
+// wording to keep where the entries spelled them differently.
 function mergeRecords(kind, target, sources, opts = {}) {
-  const normalize = kind === 'games' ? normalizeVideoGame : normalizeMediaItem;
+  const normalize = { games: normalizeVideoGame, books: normalizeBook }[kind] || normalizeMediaItem;
   const asSets = new Set((opts.asSets || []).map(textKey));
   const out = { ...target };
   const copies = [], keys = new Set(), ids = new Set(), remap = new Map();
@@ -49,6 +56,13 @@ function mergeRecords(kind, target, sources, opts = {}) {
       copies.push({ ...c, id });
     }
     if (r === target) continue;
+    if (kind === 'books') {
+      // Series, number, cover, blurb, finished date…: the survivor's, else the first given.
+      for (const [k, v] of Object.entries(r)) {
+        if (BOOK_OWN_FIELDS.has(k) || v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
+        if (out[k] == null || out[k] === '' || (Array.isArray(out[k]) && !out[k].length)) out[k] = v;
+      }
+    }
     for (const k of ['year', 'posterUrl', 'coverUrl', 'tmdbId', 'blurb']) if ((out[k] == null || out[k] === '') && r[k] != null && r[k] !== '') out[k] = r[k];
     if ((r.seasonCount || 0) > (out.seasonCount || 0)) out.seasonCount = r.seasonCount;
     if ((r.rating || 0) > (out.rating || 0)) out.rating = r.rating;
@@ -80,5 +94,8 @@ function mergeRecords(kind, target, sources, opts = {}) {
     else out.seasons = [...new Set([target, ...sources].flatMap(r => r.seasons || []))].sort((a, b) => a - b);
   }
   delete out.platforms;
+  if (opts.title) out.title = opts.title;
+  if (kind === 'books' && opts.author != null) out.author = opts.author;
+  if (kind === 'books') delete out._searchStr;
   return normalize(out);
 }
