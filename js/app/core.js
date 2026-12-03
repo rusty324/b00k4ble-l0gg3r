@@ -412,6 +412,41 @@ const seriesText = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
 // One spelling per name, as seriesSpellings, for any kind and either field.
 const seriesSpellingsOf = (kind, field = 'series', excludeId = null) =>
   preferredSpellings(collectionArray(kind).filter(r => r.id !== excludeId).map(r => splitSeries(r[field]).name));
+// An anthology — a book collecting stories — lists them: `stories`, in
+// contents order, each { title, author?, series? }. The author is only kept
+// when it is the story's own to say (an anthology of many hands); the
+// series is a "Name #N" string like a book's, so a story can sit at its
+// point in a series ("Cosmere #3.5") or in several different ones across
+// the anthology. A story is not a volume: it never fills a series's gaps.
+function normalizeStories(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const r of raw) {
+    const s = typeof r === 'string' ? { title: r } : (r && typeof r === 'object' ? r : null);
+    if (!s) continue;
+    const title = seriesText(s.title);
+    if (!title) continue;
+    const story = { title };
+    const author = seriesText(s.author), series = seriesText(s.series);
+    if (author) story.author = author;
+    if (series) story.series = series;
+    out.push(story);
+  }
+  return out;
+}
+const storyKey = st => [st.title, st.author, st.series].map(x => textKey(x || '')).join('|');
+// Every story in the library that sits in a series, newest records last:
+// [{ book, story, number }] for a series key, in series order.
+function storiesOfSeries(key) {
+  const out = [];
+  for (const b of books) for (const story of b.stories || []) {
+    const sp = splitSeries(story.series);
+    if (sp.name && seriesKey(sp.name) === key) out.push({ book: b, story, number: sp.number });
+  }
+  const first = n => { const x = seriesNumbers(n); return x.length ? Math.min(...x) : Infinity; };
+  return out.sort((a, b) => first(a.number) - first(b.number) || a.story.title.localeCompare(b.story.title));
+}
+
 // "Cosmere #4 · Mistborn #2" — how a card and a detail sheet show it.
 function seriesLine(r) {
   return [r.series, r.subseries].map(seriesText).filter(Boolean).join(' · ');
@@ -833,7 +868,9 @@ function normalizeBook(b) {
   if (!copies.length && Array.isArray(b.copies) && /^\/api\/items\//.test(String(b.coverUrl || ''))) copies = [{ id: 'audio-1', format: 'audio' }];
   // Kept only while the book is Read, like a narrator only while it is an audiobook.
   const finished = status === 'read' ? normalizeFinished(b.finished) : '';
+  const stories = normalizeStories(b.stories);
   const _searchStr = searchFold([title, author, series, subseries, finished, ...genre,
+    ...stories.flatMap(st => [st.title, st.author, st.series]),
     ...copies.flatMap(c => [c.isbn, c.asin, c.narrator, c.edition, c.set])].filter(Boolean).join(' '));
 
   // Clamp rating to 0–5; out-of-range values (e.g. from imported JSON) cause
@@ -847,6 +884,7 @@ function normalizeBook(b) {
   // `copies` at all reads as one from before them (and becomes Physical).
   // The old title-level fields are only read, to migrate.
   book.copies = copies;
+  if (stories.length) book.stories = stories; else delete book.stories;
   for (const k of ['formats', 'format', 'isbn', 'asin', 'narrator']) delete book[k];
   delete book.tags;   // the spread carried the old name in; only `genre` is stored
   // Only a book in a series can carry its series's ignored gaps.

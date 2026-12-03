@@ -30,7 +30,7 @@ function setLikeEditions(recs) {
 }
 
 // Book fields merged by their own rule, not "fill the survivor's blanks".
-const BOOK_OWN_FIELDS = new Set(['id', 'copies', 'notes', 'genre', 'links', 'notDuplicateOf', '_searchStr', 'status', 'rating', 'title', 'author']);
+const BOOK_OWN_FIELDS = new Set(['id', 'copies', 'notes', 'genre', 'links', 'notDuplicateOf', '_searchStr', 'status', 'rating', 'title', 'author', 'stories']);
 
 // opts.asSets: edition texts to move to `set`. opts.title / opts.author: the
 // wording to keep where the entries spelled them differently.
@@ -82,6 +82,11 @@ function mergeRecords(kind, target, sources, opts = {}) {
     (r.notDuplicateOf || []).forEach(id => notDup.add(Number(id)));
   }
   [target, ...sources].forEach(r => notDup.delete(r.id));
+  if (kind === 'books') {
+    // An anthology's contents: every story once, in the order met.
+    const seen = new Set();
+    out.stories = [target, ...sources].flatMap(r => r.stories || []).filter(st => !seen.has(storyKey(st)) && seen.add(storyKey(st)));
+  }
   out.copies = copies;
   out.notes = notes.join('\n\n');
   out.genre = genre;

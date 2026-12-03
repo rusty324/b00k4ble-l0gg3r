@@ -22,6 +22,7 @@ function openAddModal() {
   document.getElementById('fmt-error').style.display = 'none';
   populateDataLists();
   fillSeriesForm('f', 'books', null);
+  setStories([]);
   syncIdentifyButtons();
   document.getElementById('modal').classList.add('open');
   resetDup('books');
@@ -55,6 +56,7 @@ function openEditModal(id) {
   document.getElementById('fmt-error').style.display = 'none';
   populateDataLists();
   fillSeriesForm('f', 'books', b);
+  setStories(b.stories);
   syncIdentifyButtons();
   document.getElementById('modal').classList.add('open');
   resetDup('books');      // a warning left from an earlier add must not linger here
@@ -207,11 +209,11 @@ function saveBook() {
     if (i !== -1) {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
-      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, author, finished, series, subseries, genre, copies, status, notes, rating: currentRating, coverUrl, links,
+      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, author, finished, series, subseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
         ...(sameSeries ? {} : { ignoredGaps: [] }) });
     }
   } else {
-    books.push(normalizeBook({ id: newId(), title, author, finished, series, subseries, genre, copies, status, notes, rating: currentRating, coverUrl, links }));
+    books.push(normalizeBook({ id: newId(), title, author, finished, series, subseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
   }
 
   save();
