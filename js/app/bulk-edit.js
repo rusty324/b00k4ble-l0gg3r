@@ -1,6 +1,6 @@
 // bulk-edit.js — select several library items and change them at once:
-// set their status, add or remove a genre, merge them into one, set their
-// series (books), or delete them.
+// set their status, add or remove a genre, merge them into one, set or
+// remove their series, or delete them.
 //
 // "Select" above a tab's results starts it. While it is on, a tap on a card
 // or row selects it instead of opening its details (a cover tap too — the
@@ -241,52 +241,24 @@ function bulkMerge() {
   } });
 }
 
-// ── Series (books): one name for the whole selection, and optionally
-// numbers 1, 2, 3… in the order the books were selected. Blank removes
-// them from any series. Unnumbered, a book keeps the number it had. ──
-function openBulkSeries() {
-  if (!_bulk || !_bulk.ids.size || _bulk.kind !== 'books') return;
-  const n = _bulk.ids.size;
-  const names = [...seriesSpellings().values()].filter(Boolean).sort((a, b) => a.localeCompare(b));
-  // The series the selection already shares (however each spells it), in the library's spelling.
-  const spell = seriesSpellings();
-  const current = [...new Set(books.filter(b => _bulk.ids.has(b.id)).map(b => splitSeries(b.series).name).filter(Boolean)
-    .map(x => spell.get(textKey(x)) || x))];
-  document.getElementById('bulkBody').innerHTML = `
-    <div class="modal-title">Set the series of ${n} ${bulkNoun('books', n)}</div>
-    <input type="text" class="plain" id="bulkSeriesInput" list="bulkSeriesList" placeholder="Series name (blank: no series)" autocomplete="off"
-           value="${esc(current.length === 1 ? current[0] : '')}"
-           onkeydown="if (event.key === 'Enter') { event.preventDefault(); bulkSetSeries(); }">
-    <datalist id="bulkSeriesList">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-    <label class="bulk-check"><input type="checkbox" id="bulkSeriesNumber"${n > 1 ? '' : ' disabled'}
-      onchange="document.getElementById('bulkSeriesStart').disabled = !this.checked">
-      Number them in the order selected, starting at</label>
-    <input type="number" class="plain bulk-series-start" id="bulkSeriesStart" value="1" min="0" step="1" disabled aria-label="First number">
-    <p class="hint">Unnumbered, each book keeps the number it already has.</p>
-    <div class="detail-actions"><span class="detail-spacer"></span>
-      <button type="button" class="btn" onclick="closeBulkSheet()">Cancel</button>
-      <button type="button" class="btn btn-primary" onclick="bulkSetSeries()">Set</button></div>`;
-  document.getElementById('bulkModal').classList.add('open');
-  document.getElementById('bulkSeriesInput').focus();
+// ── Series: the series editor (series-editor.js) with the selection,
+// in the order it was selected; or take the selection out of its series. ──
+function bulkSeries() {
+  if (!_bulk || !_bulk.ids.size) return;
+  openSeriesEditor(_bulk.kind, [..._bulk.ids]);
 }
 
-function bulkSetSeries() {
-  const typed = (document.getElementById('bulkSeriesInput')?.value || '').trim().replace(/\s*#\s*$/, '');
-  // Reuse the library's spelling, so "expanse" typed here joins "The Expanse".
-  const known = [...seriesSpellings().values()];
-  const name = typed ? (known.find(x => textKey(x) === textKey(typed)) || typed) : '';
-  const numbered = !!name && document.getElementById('bulkSeriesNumber')?.checked;
-  const start = Number(document.getElementById('bulkSeriesStart')?.value);
-  const first = Number.isFinite(start) ? start : 1;
-  const order = [..._bulk.ids];   // a Set keeps the order the books were tapped
-  closeBulkSheet();
+function bulkRemoveSeries() {
+  if (!_bulk || !_bulk.ids.size) return;
+  const { kind, ids } = _bulk;
+  const inOne = collectionArray(kind).filter(r => ids.has(r.id) && (r.series || r.subseries)).length;
+  if (!inOne) { flashBanner(`None of the selected ${bulkNoun(kind, 2)} is in a series.`); return; }
+  if (!confirm(`Take ${inOne} ${bulkNoun(kind, inOne)} out of ${inOne === 1 ? 'its series' : 'their series'}?`)) return;
   bulkApply(r => {
-    if (!name) { r.series = ''; return r; }
-    const num = numbered ? String(first + order.indexOf(r.id)) : splitSeries(r.series).number;
-    r.series = num ? `${name} #${num}` : name;
+    if (kind === 'books' && r.series) r.ignoredGaps = [];
+    r.series = ''; r.subseries = '';
     return r;
-  }, n => (name ? `Put ${n} ${bulkNoun('books', n)} in ${name}${numbered ? `, numbered from ${first}` : ''}.`
-                : `Took ${n} ${bulkNoun('books', n)} out of their series.`));
+  }, () => `Took ${inOne} ${bulkNoun(kind, inOne)} out of ${inOne === 1 ? 'its series' : 'their series'}.`);
 }
 
 function handleBulkBackdrop(e) {

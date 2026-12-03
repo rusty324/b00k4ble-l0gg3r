@@ -40,7 +40,7 @@ function detailBook(b) {
     badges: `<span class="badge ${statusClass('books', b.status)}">${esc(status)}</span>${detailStars(b.rating)}`,
     facts: [
       fact('Narrated by', esc(bookNarrator(b))),
-      fact('Series', esc(b.series || '')),
+      fact('Series', seriesFact('books', b)),
       fact('Series gaps', (() => {
         const s = seriesGaps().find(x => x.books.includes(b));
         return s ? `Missing ${esc(compressRanges(s.missing, '#'))}` : '';
@@ -72,6 +72,7 @@ function detailMedia(m) {
     sub: [m.type === 'tv' ? 'TV show' : 'Movie', m.year].filter(Boolean).join(' · '),
     badges: `<span class="badge ${statusClass('media', m.status)}">${esc(status)}</span>${detailStars(m.rating)}`,
     facts: [
+      fact('Series', seriesFact('media', m)),
       fact((m.copies || []).length === 1 ? 'Copy' : 'Copies', formats),
       fact('Seasons', m.type === 'tv' ? esc(seasonsText(m.seasons, m.seasonCount)) : ''),
       fact('Missing', (() => { const gap = seasonGaps(m);
@@ -105,6 +106,7 @@ function detailGame(g) {
     cover: g.coverUrl, title: g.title, sub: g.year ? String(g.year) : '',
     badges: `<span class="badge ${statusClass('games', g.status)}">${esc(status)}</span>${detailStars(g.rating)}`,
     facts: [
+      fact('Series', seriesFact('games', g)),
       fact(copies.length === 1 ? 'Copy' : 'Copies', platforms),
       fact('DLC', dlc),
       fact('Added', addedFact(g.id)),

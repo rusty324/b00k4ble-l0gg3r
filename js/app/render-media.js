@@ -3,7 +3,7 @@
 
 // ─── MEDIA RENDERING (Movies & TV tab) ────────────────────────────────
 // What the search box matches against (shared with the filters sheet's counts).
-const mediaSearchText = m => [m.title, m.year, ...(m.genre || []),
+const mediaSearchText = m => [m.title, m.year, m.series, m.subseries, ...(m.genre || []),
   ...(m.copies || []).flatMap(c => [c.edition, c.set, c.note])].filter(Boolean).join(' ');
 
 // A title's copies as compact badges: one per format with a count
@@ -116,7 +116,7 @@ function renderMedia(listOnly = false) {
         <div class="book-row-content">
           <div class="book-row-title">${esc(m.title)}</div>
           <div class="book-row-meta">
-            <div class="book-row-author">${m.year ? esc(String(m.year)) : ''}</div>
+            <div class="book-row-author">${esc([m.year, seriesLine(m)].filter(Boolean).join(' · '))}</div>
             <div class="book-row-badges">
               <span class="badge ${statusClass('media', m.status)}">${esc(statusLabel('media', m.status))}</span>
               ${formats ? `<span class="badge badge-media" title="${esc(fmtTip)}">${formats}</span>` : ''}
@@ -148,6 +148,7 @@ function renderMedia(listOnly = false) {
         <div class="hcard-body">
           <div class="book-title">${esc(m.title)}</div>
           <div class="hcard-sub">${esc(sub)}</div>
+          ${m.series ? `<div class="hcard-sub hcard-series">📚 ${esc(seriesLine(m))}</div>` : ''}
           <div class="book-meta">
             <span class="badge ${statusClass('media', m.status)}">${esc(statusLabel('media', m.status))}</span>
             ${fmtBadges}

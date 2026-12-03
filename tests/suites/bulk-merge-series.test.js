@@ -1,4 +1,5 @@
-// Selection bar → Merge (any kind) and Set series (books), js/app/bulk-edit.js.
+// Selection bar → Merge (any kind), js/app/bulk-edit.js. Its series buttons
+// are covered by series-editor.test.js.
 const { launch, BASE, reporter } = require('../lib');
 const { check, finish, crash } = reporter();
 const J = JSON.stringify;
@@ -31,26 +32,9 @@ const GAMES = [
   const book = n => page.evaluate(id => books.find(b => b.id === id), 1700000000000 + n);
   const vis = sel => page.locator(sel).isVisible();
 
-  // ── Set series ─────────────────────────────────────────────────────
-  await page.evaluate(() => startBulk('books', [1700000000002, 1700000000001, 1700000000003]));
-  check('books: Set series and Merge are on the bar', await vis('#bulkSeriesBtn') && await vis('#bulkMergeBtn'));
+  await page.evaluate(() => startBulk('books', [1700000000001]));
+  check('books: Series…, Remove series and Merge are on the bar', await vis('#bulkSeriesBtn') && await vis('#bulkNoSeriesBtn') && await vis('#bulkMergeBtn'));
   check('…and the games-only store buttons are not', !(await vis('#bulkStoreBtn')) && !(await vis('#bulkOpensBtn')));
-  await page.click('#bulkSeriesBtn'); await page.waitForTimeout(100);
-  await page.fill('#bulkSeriesInput', 'IMPERIAL RADCH');
-  await page.click('label.bulk-check');
-  await page.fill('#bulkSeriesStart', '1');
-  await page.click('#bulkModal button:has-text("Set")'); await page.waitForTimeout(200);
-  const s = [await book(2), await book(1), await book(3)].map(b => b.series);
-  check('numbered in the order selected, with the library\'s spelling of the name', J(s) === J(['Imperial Radch #1', 'Imperial Radch #2', 'Imperial Radch #3']), J(s));
-  await page.evaluate(() => { endBulk(); startBulk('books', [1700000000004, 1700000000003]); });
-  await page.click('#bulkSeriesBtn'); await page.waitForTimeout(100);
-  check('the name shared by the selection is filled in', await page.inputValue('#bulkSeriesInput') === 'Imperial Radch', await page.inputValue('#bulkSeriesInput'));
-  await page.fill('#bulkSeriesInput', 'Radch Universe');
-  await page.click('#bulkModal button:has-text("Set")'); await page.waitForTimeout(200);
-  check('unnumbered, each keeps the number it had', (await book(3)).series === 'Radch Universe #3' && (await book(4)).series === 'Radch Universe', J([(await book(3)).series, (await book(4)).series]));
-  await page.click('#bulkSeriesBtn'); await page.fill('#bulkSeriesInput', '');
-  await page.click('#bulkModal button:has-text("Set")'); await page.waitForTimeout(200);
-  check('blank takes them out of their series', !(await book(3)).series && !(await book(4)).series);
   await page.evaluate(() => endBulk());
 
   // ── Merge (books) ──────────────────────────────────────────────────
@@ -82,7 +66,7 @@ const GAMES = [
 
   // ── Games: Merge, no Set series ────────────────────────────────────
   await page.evaluate(() => { switchTab('games'); startBulk('games', [1700000000201, 1700000000202]); }); await page.waitForTimeout(200);
-  check('games: no Set series', !(await vis('#bulkSeriesBtn')));
+  check('games: the series buttons are there too', await vis('#bulkSeriesBtn') && await vis('#bulkNoSeriesBtn'));
   await page.click('#bulkMergeBtn'); await page.waitForTimeout(150);
   await page.click('#dupesBody .detail-actions button:has-text("Merge")'); await page.waitForTimeout(300);
   const g = await page.evaluate(() => videoGames);
