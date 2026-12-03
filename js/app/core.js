@@ -558,7 +558,7 @@ function titleSimilarity(x, y) {
   if (!a || !b) return { score: 0, why: '' };
   if (a === b) return { score: 1, why: '' };
   // "Dune: Deluxe Edition" vs "Dune": the same title before a subtitle.
-  const head = t => dupTitleKey(String(t || '').split(/\s*[:(]|\s[-–—]\s/)[0]);
+  const head = t => dupTitleKey(String(t || '').split(/\s*[:(_]|\s[-–—]\s/)[0]);
   const ha = head(x), hb = head(y);
   if (ha && hb && (ha === b || hb === a || ha === hb) && Math.min(a.length, b.length) >= 3) return { score: 0.9, why: 'subtitle differs' };
   const r = editRatio(a, b);
@@ -707,6 +707,14 @@ function finishedLabel(f) {
 
 // ─── book copies ──────────────────────────────────────────────────────
 const BOOK_COPY_FORMATS = ['physical', 'ebook', 'audio'];
+// What other apps call the formats (Audiobookshelf exports "audiobook",
+// Goodreads "Hardcover", Calibre "EPUB"…): read as one of the three.
+const BOOK_FORMAT_ALIAS = {
+  audiobook: 'audio', audiobooks: 'audio', 'audio book': 'audio', audible: 'audio', mp3: 'audio', m4b: 'audio', 'audio cd': 'audio', audio_cd: 'audio',
+  'e-book': 'ebook', ebooks: 'ebook', kindle: 'ebook', 'kindle edition': 'ebook', epub: 'ebook', pdf: 'ebook', digital: 'ebook',
+  print: 'physical', paper: 'physical', hardcover: 'physical', hardback: 'physical', paperback: 'physical', 'mass market paperback': 'physical',
+};
+const bookFormat = f => { const k = String(f || '').trim().toLowerCase(); return BOOK_FORMAT_ALIAS[k] || k; };
 const cleanIsbn = v => String(v == null ? '' : v).replace(/[^0-9Xx]/g, '').toUpperCase();
 const cleanAsin = v => String(v == null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
 const cleanNarrator = v => (Array.isArray(v) ? v.map(String).map(x => x.trim()).filter(Boolean).join(', ') : String(v == null ? '' : v).trim());
@@ -716,7 +724,7 @@ const cleanNarrator = v => (Array.isArray(v) ? v.map(String).map(x => x.trim()).
 // audiobook (Audible), else the e-book (Kindle), else the first; its narrator
 // to the audiobook.
 function legacyBookCopies(b, formats) {
-  const copies = formats.filter(f => BOOK_COPY_FORMATS.includes(f)).map(format => ({ format }));
+  const copies = [...new Set(formats.map(bookFormat))].filter(f => BOOK_COPY_FORMATS.includes(f)).map(format => ({ format }));
   const pick = order => copies.find(c => c.format === order[0]) || copies.find(c => c.format === order[1]) || copies[0];
   if (copies.length) {
     if (b.isbn) pick(['physical', 'ebook']).isbn = b.isbn;
@@ -732,7 +740,7 @@ function normalizeBookCopies(b, legacyFormats) {
   const out = [], used = new Set(), n = {};
   for (const c of raw) {
     if (!c || typeof c !== 'object') continue;
-    const format = String(c.format || '').trim().toLowerCase();
+    const format = bookFormat(c.format);
     if (!BOOK_COPY_FORMATS.includes(format)) continue;
     n[format] = (n[format] || 0) + 1;
     let id = copyText(c.id, 40) || `${format}-${n[format]}`;
@@ -801,7 +809,11 @@ function normalizeBook(b) {
   const series = b.series ? String(b.series) : '';
   // What you hold: one copy per edition — its format, and the identifiers
   // and narrator that belong to that edition rather than to the book.
-  const copies = normalizeBookCopies(b, formats);
+  let copies = normalizeBookCopies(b, formats);
+  // Repair: an Audiobookshelf import from before "audiobook" was understood
+  // lost its format and was left with no copy. Its cover still points at
+  // Audiobookshelf, so it is an audiobook.
+  if (!copies.length && Array.isArray(b.copies) && /^\/api\/items\//.test(String(b.coverUrl || ''))) copies = [{ id: 'audio-1', format: 'audio' }];
   // Kept only while the book is Read, like a narrator only while it is an audiobook.
   const finished = status === 'read' ? normalizeFinished(b.finished) : '';
   const _searchStr = searchFold([title, author, series, finished, ...genre,
