@@ -119,6 +119,7 @@ body.modal-open {
    `input[type=text]` alone would lose to `input[type=text].plain`. */
 @media (pointer: coarse) {
   input[type="text"].plain,
+  input[type="number"].plain,
   input[type="search"],
   input[type="number"],
   input[type="tel"],
