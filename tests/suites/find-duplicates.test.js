@@ -66,8 +66,8 @@ const WISH = [
   check('it has a section per library with duplicates', J(kinds) === J(['📚 Books', '🎬 Movies & TV', '🎮 Games', '📋 Wishlist']), J(kinds));
   check('the intro counts the groups', /^5 groups/.test(await page.locator('#dupesBody .dupes-intro').textContent()));
   const first = await page.locator('#dupesBody .dup-group').first().locator('.dup-row').evaluateAll(rs => rs.map(r => r.innerText.replace(/\s+/g, ' ')));
-  check('each row says what tells the copies apart, oldest first', /^Dune Frank Herbert · .*E-book · ISBN 9780441013593 · added /.test(first[0]) &&
-    /^dune Herbert, Frank · .*Audiobook/.test(first[1]), J(first));
+  check('each row says what tells the copies apart, oldest first', /^Dune 100% · same ISBN Frank Herbert · .*E-book · ISBN 9780441013593 · added /.test(first[0]) &&
+    /^dune 100% · title written differently Herbert, Frank · .*Audiobook/.test(first[1]), J(first));
   await page.screenshot({ path: shot('find-duplicates-phone.png') });
 
   // ── 3. Delete ───────────────────────────────────────────────────────
@@ -99,7 +99,7 @@ const WISH = [
   await page.locator('#dupesBody .dup-group', { hasText: 'Piranesi' }).locator('button', { hasText: 'Open' }).first().click(); await page.waitForTimeout(200);
   check('a wishlist entry opens its edit form', await page.locator('#wishlistModal.open, #wModal.open, .modal-backdrop.open').count() >= 1 && !(await open()));
   await page.keyboard.press('Escape'); await page.evaluate(() => { document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open')); });
-  await page.evaluate(() => { for (const k of ['books', 'media', 'games', 'wishlist']) duplicateGroups(k).forEach(g => markNotDuplicates(k, g.map(r => r.id))); });
+  await page.evaluate(() => { for (const k of ['books', 'media', 'games', 'wishlist']) duplicateGroups(k, 60).forEach(g => markNotDuplicates(k, g.map(r => r.id))); });
   check('with none left, the sheet says so', /No duplicates found/.test(await page.locator('#dupesBody').textContent()));
   await page.keyboard.press('Escape');
   check('Escape closes it', !(await open()));

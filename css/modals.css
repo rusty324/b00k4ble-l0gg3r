@@ -495,3 +495,10 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .theme-swatch i:first-child { width: 22px; }
 .theme-swatch i:last-child { width: 40px; opacity: 0.6; }
 .theme-name { font-weight: 500; font-size: 14px; }
+.dupes-filter { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 14px; color: var(--text-muted); margin: 0.5rem 0 0; }
+.dupes-filter select { width: auto; }
+.dup-score { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.dup-pct { display: inline-block; font-weight: 600; padding: 0 6px; border-radius: 999px; margin-right: 4px; }
+.dup-pct.exact { background: color-mix(in srgb, var(--amber-500, #d97706) 25%, transparent); color: var(--text); }
+.dup-pct.high { background: color-mix(in srgb, var(--amber-500, #d97706) 15%, transparent); color: var(--text); }
+.dup-pct.low { border: 1px solid var(--border, currentColor); }

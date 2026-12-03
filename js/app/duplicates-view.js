@@ -32,24 +32,64 @@ function dupBuckets(kind, r) {
   return [];
 }
 
-// Groups of two or more records that are the same thing, oldest first.
-// Linked transitively: if A matches B by ISBN and B matches C by title, all
-// three are one group. A pair marked "Not duplicates" is never linked.
-function duplicateGroups(kind) {
-  const arr = collectionArray(kind);
-  const parent = arr.map((_, i) => i);
-  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+// The lowest similarity Find duplicates ever lists, and the default it shows.
+const DUP_FLOOR = 60, DUP_DEFAULT_MIN = 80;
+function dupMinScore() {
+  try { const v = Number(localStorage.getItem('dupMinScore')); if (v >= DUP_FLOOR && v <= 100) return v; } catch {}
+  return DUP_DEFAULT_MIN;
+}
+
+// The title a record is compared on (a game's without its edition).
+const dupFuzzyKey = (kind, r) => dupTitleKey(kind === 'games' ? splitEdition(r.title).base : r.title);
+
+// Pairs worth scoring: those sharing an exact key (dupBuckets), and those
+// whose titles share enough three-letter runs to be a near-miss. A run that
+// half the library has ("the", "ing") says nothing and is skipped, so a big
+// library is never compared pairwise.
+function dupCandidatePairs(kind, arr) {
+  const pairs = new Set();
+  const add = (i, j) => { if (i !== j) pairs.add(i < j ? `${i},${j}` : `${j},${i}`); };
   const buckets = new Map();
   arr.forEach((r, i) => dupBuckets(kind, r).filter(Boolean).forEach(k => {
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(i);
   }));
-  for (const idx of buckets.values()) {
-    for (let x = 0; x < idx.length; x++) for (let y = x + 1; y < idx.length; y++) {
-      const a = arr[idx[x]], b = arr[idx[y]];
-      if (find(idx[x]) === find(idx[y]) || notDupOf(a).has(b.id) || notDupOf(b).has(a.id)) continue;
-      if (sameRecord(kind, a, b)) parent[find(idx[x])] = find(idx[y]);
-    }
+  for (const idx of buckets.values()) for (let x = 0; x < idx.length; x++) for (let y = x + 1; y < idx.length; y++) add(idx[x], idx[y]);
+  const grams = arr.map(r => {
+    const k = dupFuzzyKey(kind, r);
+    const g = new Set();
+    for (let i = 0; i + 3 <= k.length; i++) g.add(k.slice(i, i + 3));
+    return g;
+  });
+  const index = new Map();
+  grams.forEach((g, i) => g.forEach(t => { if (!index.has(t)) index.set(t, []); index.get(t).push(i); }));
+  const cap = Math.max(50, arr.length / 2);
+  grams.forEach((g, i) => {
+    const shared = new Map();
+    g.forEach(t => { const l = index.get(t); if (l.length <= cap) l.forEach(j => { if (j > i) shared.set(j, (shared.get(j) || 0) + 1); }); });
+    for (const [j, n] of shared) if (n >= Math.max(1, Math.floor(Math.min(g.size, grams[j].size) * 0.4))) add(i, j);
+  });
+  return [...pairs].map(p => p.split(',').map(Number));
+}
+
+// Groups of records at least `min` alike, linked transitively: if A matches B
+// by ISBN and B is a near-miss of C, all three are one group. A pair marked
+// "Not duplicates" is never linked. Each group: { recs (oldest first),
+// best: id → strongest link to another member {score, why}, weakest }.
+function scoredDuplicateGroups(kind, min = 100) {
+  const arr = collectionArray(kind);
+  const parent = arr.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const best = new Map();
+  const edges = [];
+  for (const [i, j] of dupCandidatePairs(kind, arr)) {
+    const a = arr[i], b = arr[j];
+    if (notDupOf(a).has(b.id) || notDupOf(b).has(a.id)) continue;
+    const s = dupScore(kind, a, b);
+    if (s.score < Math.max(min, DUP_FLOOR)) continue;
+    edges.push(s.score);
+    parent[find(i)] = find(j);
+    for (const r of [a, b]) if (!best.has(r.id) || best.get(r.id).score < s.score) best.set(r.id, s);
   }
   const groups = new Map();
   arr.forEach((r, i) => {
@@ -58,7 +98,17 @@ function duplicateGroups(kind) {
     groups.get(root).push(r);
   });
   return [...groups.values()].filter(g => g.length > 1)
-    .map(g => g.sort((a, b) => a.id - b.id))
+    .map(g => {
+      const recs = g.sort((a, b) => a.id - b.id);
+      const gb = new Map(recs.map(r => [r.id, best.get(r.id)]));
+      return { recs, best: gb, weakest: Math.min(...[...gb.values()].map(s => s.score)) };
+    })
+    .sort((a, b) => b.weakest - a.weakest || titleSortKey(a.recs[0].title).localeCompare(titleSortKey(b.recs[0].title)));
+}
+
+// Records sharing a group, as plain arrays (exact matches by default).
+function duplicateGroups(kind, min = 100) {
+  return scoredDuplicateGroups(kind, min).map(g => g.recs)
     .sort((a, b) => titleSortKey(a[0].title).localeCompare(titleSortKey(b[0].title)));
 }
 
@@ -75,10 +125,12 @@ function dupSummary(kind, r) {
   return bits.filter(Boolean).map(String).join(' · ');
 }
 
-function dupRow(kind, r) {
+function dupRow(kind, r, s) {
+  const why = s && s.why.length ? ` · ${s.why.join(', ')}` : '';
   return `<div class="dup-row">
       <div class="dup-row-text">
         <div class="missing-name">${esc(r.title || 'Untitled')}</div>
+        ${s ? `<div class="dup-score" data-score="${s.score}"><span class="dup-pct ${s.score === 100 ? 'exact' : s.score >= 85 ? 'high' : 'low'}">${s.score}%</span>${esc(why)}</div>` : ''}
         <div class="missing-have">${esc(dupSummary(kind, r))}</div>
       </div>
       <div class="missing-actions">
@@ -88,24 +140,35 @@ function dupRow(kind, r) {
     </div>`;
 }
 
+function setDupMinScore(v) {
+  try { localStorage.setItem('dupMinScore', String(v)); } catch {}
+  openDuplicates();
+}
+
 function openDuplicates() {
-  const sections = DUP_KINDS.map(d => ({ ...d, groups: duplicateGroups(d.kind) })).filter(d => d.groups.length);
+  const min = dupMinScore();
+  const sections = DUP_KINDS.map(d => ({ ...d, groups: scoredDuplicateGroups(d.kind, min) })).filter(d => d.groups.length);
   const total = sections.reduce((n, d) => n + d.groups.length, 0);
   document.getElementById('dupesBody').innerHTML = `
     <div class="modal-title" id="dupesTitle">Possible duplicates</div>
+    <label class="dupes-filter">Show matches at least
+      <select id="dupMinScore" onchange="setDupMinScore(this.value)">
+        ${[100, 95, 90, 80, 70, 60].map(v => `<option value="${v}"${v === min ? ' selected' : ''}>${v === 100 ? '100% (exact only)' : `${v}% similar`}</option>`).join('')}
+      </select></label>
     ${total ? `<p class="dupes-intro">${total} group${total === 1 ? '' : 's'} of entries that look like the same thing.
-      Keep one and delete the rest, or say they are different.</p>` : ''}
+      Keep one and delete the rest, or say they are different.
+      Each entry shows how alike it is to the closest other one in its group.</p>` : ''}
     ${total ? sections.map(d => `
       <h3 class="dupes-kind">${d.title}</h3>
       <div class="missing-list">${d.groups.map(g => `
         <div class="missing-item dup-group">
-          ${g.map(r => dupRow(d.kind, r)).join('')}
+          ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id))).join('')}
           <div class="missing-actions">
-            ${d.kind === 'media' || d.kind === 'games' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.map(r => r.id))})">Merge into one title</button>` : ''}
-            <button type="button" class="btn btn-sm" onclick="markNotDuplicates('${d.kind}', ${jsArg(g.map(r => r.id))})">Not duplicates</button>
+            ${d.kind === 'media' || d.kind === 'games' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Merge into one title</button>` : ''}
+            <button type="button" class="btn btn-sm" onclick="markNotDuplicates('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Not duplicates</button>
           </div>
         </div>`).join('')}</div>`).join('')
-      : '<p class="muted">No duplicates found.</p>'}
+      : `<p class="muted">No duplicates found${min > DUP_FLOOR ? ' at this setting — try a lower one' : ''}.</p>`}
     <div class="detail-actions"><span class="detail-spacer"></span>
       <button type="button" class="btn" onclick="closeDuplicates()">Close</button></div>`;
   document.getElementById('dupesModal').classList.add('open');
