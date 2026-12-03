@@ -58,12 +58,6 @@ async function open(browser, { gh, seed = {} }) {
   // several cases here make uploads fail on purpose), plus a moment for the
   // merge that follows the read.
   for (let t = 0; t < 150 && !gh.log.some(l => l.startsWith('GET data/books.json')); t++) await page.waitForTimeout(100);
-  // …and the merge after it has learned the file's sha. Until then an edit's
-  // push still counts as this device's first write and is held to ask; a
-  // fixed pause here was not always enough for WebKit on a busy runner.
-  if (gh.remote['data/books.json']) {
-    await page.waitForFunction(() => window.ghStore && ghStore.cache.getSha('data/books.json') != null, null, { timeout: 8000 }).catch(() => {});
-  }
   await page.waitForTimeout(300);
   return { ctx, page, errors };
 }
@@ -87,7 +81,10 @@ const edit = page => page.evaluate(() => { books[0].notes = 'x' + Math.random();
   ];
   for (const [name, rules, wantStatus, wantPuts, wantWhy, wantFix] of T) {
     const gh = fakeGitHub({ 'data/books.json': { sha: 'r1', text: JSON.stringify([BOOK]) } }, rules);
-    const { ctx, page, errors } = await open(browser, { gh, seed: { books: [BOOK] } });
+    // Already synced with this repo (its sha known here): these cases are
+    // about a failing upload, not the first sync, whose read-and-compare
+    // could otherwise still be running when the edit lands and hold it.
+    const { ctx, page, errors } = await open(browser, { gh, seed: { books: [BOOK], ls: { 'booklogger.sha.data/books.json': 'r1' } } });
     gh.log.length = 0;
     await edit(page); await page.waitForTimeout(1500);
     const s = await status(page), p = await problem(page);
