@@ -504,5 +504,12 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .dup-pct.low { border: 1px solid var(--border, currentColor); }
 .merge-choice { border: 1px solid var(--border, currentColor); border-radius: 8px; padding: 0.4rem 0.75rem; margin: 0.6rem 0 0; }
 .merge-choice legend { font-size: 13px; color: var(--text-muted); padding: 0 4px; }
-.merge-choice label { display: flex; gap: 0.5rem; align-items: center; padding: 3px 0; font-size: 14px; }
-.merge-choice input { width: auto; }
+/* Each choice is a card; the chosen one is filled and ticked (the radio itself
+   is hidden app-wide, so the label has to show which is selected). */
+.merge-choice label { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.4rem 0; padding: 0.55rem 0.7rem;
+  border: 1.5px solid var(--border, #ccc); border-radius: 8px; cursor: pointer;
+  font-size: 14px; font-weight: 400; color: var(--text); text-transform: none; letter-spacing: normal; }
+.merge-choice label::before { content: ''; flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%;
+  border: 1.5px solid var(--text-muted); box-sizing: border-box; }
+.merge-choice label:has(input:checked) { border-color: var(--amber-600, #b45309); background: color-mix(in srgb, var(--amber-500, #d97706) 14%, transparent); font-weight: 600; }
+.merge-choice label:has(input:checked)::before { border: 5px solid var(--amber-600, #b45309); }
