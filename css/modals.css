@@ -566,3 +566,20 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .form-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--amber-600); font-weight: 600; }
 .form-tab:focus-visible { outline: 2px solid var(--amber-200); outline-offset: -2px; }
 .form-tab-hidden { display: none !important; }
+
+/* ─── Anthology stories (js/app/anthology.js) ─────────────────────── */
+.stories-count { font-weight: 400; color: var(--text-muted); text-transform: none; letter-spacing: normal; }
+.story-row { border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem 0.7rem 0.7rem; margin: 0.6rem 0 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.story-head { display: flex; align-items: center; justify-content: space-between; }
+.story-head .copy-n { font-weight: 600; font-size: 13px; }
+.story-moves { display: flex; gap: 0.25rem; }
+.story-moves .btn { padding: 0 10px; min-height: 0; line-height: 1.6; }
+.btn[hidden] { display: none; }
+.story-series { display: flex; gap: 0.5rem; }
+.story-series > input:first-child { flex: 1; min-width: 0; }
+.story-series .series-num { width: 56px !important; flex-shrink: 0; }
+#f-stories-paste { margin-top: 0.5rem; width: 100%; box-sizing: border-box; }
+.story-list { margin: 0; padding-left: 1.3em; }
+.story-list li { margin: 0.15rem 0; }
+.story-meta { color: var(--text-muted); font-size: 13px; }
+.story-series-tag { font-style: italic; }

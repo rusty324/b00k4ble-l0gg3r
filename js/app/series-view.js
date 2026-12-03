@@ -176,6 +176,7 @@ function seriesRow(e) {
           <button type="button" class="btn" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
         </div>
         <div class="vol-chips">${e.members.map(volumeChip).join('')}</div>
+        ${seriesStoriesHtml(e.key)}
       </div>` : ''}
     </div>`;
 }

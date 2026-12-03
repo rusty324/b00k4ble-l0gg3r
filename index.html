@@ -219,6 +219,21 @@
       <div class="hint">Press Enter (or a comma) to add a genre. Tap a pill, then tap it again to remove it.</div>
     </div>
 
+    <!-- An anthology's contents — js/app/anthology.js -->
+    <div class="form-group" id="f-stories-group">
+      <label>Stories <span class="opt">(optional)</span> <span class="stories-count" id="f-stories-count"></span></label>
+      <div class="hint">For an anthology: list the stories in order, with each one's author (if not the book's) and its series and place in it.</div>
+      <div id="f-stories"></div>
+      <datalist id="dl-story-series"></datalist>
+      <datalist id="dl-story-authors"></datalist>
+      <div class="links-row">
+        <button type="button" class="btn btn-sm" onclick="addStory()">＋ Add a story</button>
+        <button type="button" class="btn btn-sm" onclick="toggleStoriesPaste()">Paste a list</button>
+      </div>
+      <textarea id="f-stories-paste" hidden rows="5" placeholder="One story per line:&#10;Title | Author | Series #N&#10;The Eleventh Metal | | Mistborn #0.5"></textarea>
+      <div class="links-row"><button type="button" class="btn btn-sm btn-primary" id="f-stories-paste-go" hidden onclick="addPastedStories()">Add these</button></div>
+    </div>
+
     <div class="form-group">
       <label>Format <span style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text-light)">(select all that apply)</span></label>
       <div class="radio-group" id="f-format-group">
@@ -981,6 +996,7 @@
 <script src="js/app/sync-resolver.js"></script>
 <script src="js/app/bulk-edit.js"></script>
 <script src="js/app/series-editor.js"></script>
+<script src="js/app/anthology.js"></script>
 <script src="js/app/form-tabs.js"></script>
 <script src="js/app/series-view.js"></script>
 <script src="js/app/set-view.js"></script>
