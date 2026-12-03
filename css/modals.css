@@ -583,3 +583,7 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .story-list li { margin: 0.15rem 0; }
 .story-meta { color: var(--text-muted); font-size: 13px; }
 .story-series-tag { font-style: italic; }
+
+/* Touch and hold on a card or row starts selecting (js/app/bulk-edit.js):
+   no iOS callout or text selection while the finger is down on it. */
+@media (pointer: coarse) { [data-detail] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }

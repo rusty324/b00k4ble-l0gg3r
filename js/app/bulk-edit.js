@@ -271,6 +271,7 @@ document.addEventListener('click', e => {
   if (!_bulk) return;
   const el = e.target.closest && e.target.closest('[data-detail]');
   if (!el) return;
+  if (holdClick()) { e.preventDefault(); e.stopPropagation(); return; }
   // Controls inside a list row (its own ✏ and 🗑, links) still work.
   const ctl = e.target.closest('button, a, input, select, textarea, label');
   if (ctl && ctl !== el) return;
@@ -280,6 +281,53 @@ document.addEventListener('click', e => {
   e.stopPropagation();
   toggleBulk(Number(id));
 }, true);
+
+// ── Touch and hold: starts selecting with that item chosen — the same as
+// Select then a tap, for a finger already on the item. Only touch and pen
+// (a mouse has Select), only outside selection (once selecting, a tap
+// chooses), and only if the finger stays put. The tap that ends the hold is
+// swallowed, so it does not also open the details. ──
+const LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 10;
+let _hold = null, _holdFired = 0, _holdUp = 0;
+
+document.addEventListener('pointerdown', e => {
+  if (_bulk || e.pointerType === 'mouse' || e.isPrimary === false) return;
+  const el = e.target.closest && e.target.closest('[data-detail]');
+  if (!el || (e.target.closest('button, a, input, select, textarea, label') && e.target.closest('button, a, input, select, textarea, label') !== el)) return;
+  const [kind, id] = el.dataset.detail.split(':');
+  if (!BULK_NOUN[kind]) return;
+  _hold = { x: e.clientX, y: e.clientY, id: e.pointerId, kind, rec: Number(id), timer: setTimeout(() => {
+    const h = _hold; _hold = null;
+    if (!h || _bulk) return;
+    _holdFired = Date.now();
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch { /* not supported */ }
+    startBulk(h.kind, [h.rec]);
+  }, LONG_PRESS_MS) };
+}, true);
+
+const cancelHold = e => {
+  if (!_hold || (e && e.pointerId !== undefined && e.pointerId !== _hold.id)) return;
+  clearTimeout(_hold.timer); _hold = null;
+};
+document.addEventListener('pointermove', e => {
+  if (_hold && e.pointerId === _hold.id && Math.hypot(e.clientX - _hold.x, e.clientY - _hold.y) > LONG_PRESS_SLOP) cancelHold(e);
+}, true);
+document.addEventListener('pointerup', e => { if (_holdFired && !_holdUp) _holdUp = Date.now(); cancelHold(e); }, true);
+document.addEventListener('pointercancel', cancelHold, true);
+document.addEventListener('scroll', () => cancelHold(), true);
+
+// The click a held touch ends with (and the context menu / callout iOS and
+// Android would raise for it) belongs to the hold: swallowed in the tap
+// handler above, within a moment of the finger lifting — never a later tap.
+const holdClick = () => {
+  if (!_holdFired || !_holdUp) return false;
+  const mine = Date.now() - _holdUp < 400;
+  _holdFired = _holdUp = 0;
+  return mine;
+};
+document.addEventListener('contextmenu', e => {
+  if ((_hold || (_holdFired && (!_holdUp || Date.now() - _holdUp < 1500))) && e.target.closest?.('[data-detail]')) e.preventDefault();
+});
 
 // Selection marks survive every re-render: repaint whenever the lists change.
 const _bulkObserver = new MutationObserver(() => { if (_bulk) paintBulk(); });
