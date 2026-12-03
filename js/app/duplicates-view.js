@@ -164,7 +164,7 @@ function openDuplicates() {
         <div class="missing-item dup-group">
           ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id))).join('')}
           <div class="missing-actions">
-            ${d.kind === 'media' || d.kind === 'games' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Merge into one title</button>` : ''}
+            ${d.kind !== 'wishlist' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Merge into one title</button>` : ''}
             <button type="button" class="btn btn-sm" onclick="markNotDuplicates('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Not duplicates</button>
           </div>
         </div>`).join('')}</div>`).join('')
@@ -194,7 +194,8 @@ function deleteDupItem(kind, id) {
 }
 
 // ─── Merge ────────────────────────────────────────────────────────────
-// Movies & TV and Games: one title holding every copy. The dialog names the
+// Books, Movies & TV and Games: one title holding every copy (a book's
+// copies keep their own ISBN, ASIN and narrator). The dialog names the
 // survivor, says where the entries disagreed and what wins, and offers to
 // treat set-like edition text ("… Collection") as a set.
 let _merge = null;   // { kind, ids }
@@ -216,13 +217,24 @@ function openMergeDialog(kind, ids) {
     differs('Rating', recs.map(r => r.rating || 0), v => (v ? `${v}★` : 'unrated'), preview.rating || 0),
     differs('Year', recs.map(r => r.year || ''), v => v || 'none', preview.year || ''),
   ].join('');
-  const setLike = setLikeEditions(recs);
+  // Where the wording differs, the user picks; the survivor's is preselected.
+  const choice = (field, label, vals) => {
+    const distinct = [...new Set(vals.map(v => String(v || '').trim()).filter(Boolean))];
+    if (distinct.length < 2) return '';
+    const cur = String(survivor[field] || '').trim();
+    return `<fieldset class="merge-choice"><legend>${label}</legend>${distinct.map(v => `<label>
+      <input type="radio" name="merge-${field}" value="${esc(v)}"${v === cur ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</fieldset>`;
+  };
+  const choices = choice('title', 'Keep which title?', recs.map(r => r.title)) +
+    (kind === 'books' ? choice('author', 'Keep which author?', recs.map(r => r.author)) : '');
+  const setLike = kind === 'books' ? [] : setLikeEditions(recs);
   const copies = preview.copies || [];
   document.getElementById('dupesBody').innerHTML = `
     <div class="modal-title" id="dupesTitle">Merge into one title</div>
     <p>Keeps <strong>${esc(survivor.title)}</strong>${survivor.year ? ` (${esc(String(survivor.year))})` : ''} with
       ${copies.length} cop${copies.length === 1 ? 'y' : 'ies'}; the other ${recs.length - 1 === 1 ? 'entry is' : `${recs.length - 1} entries are`} removed.</p>
     ${disagreements ? `<p class="hint">Where they disagreed:</p><ul class="merge-diffs">${disagreements}</ul>` : ''}
+    ${choices}
     ${setLike.map(e => `<label class="merge-set"><input type="checkbox" checked data-set-edition="${esc(e)}">
       Treat “${esc(e)}” as a set, not an edition</label>`).join('')}
     <div class="detail-actions"><span class="detail-spacer"></span>
@@ -237,11 +249,13 @@ function confirmMerge() {
   const recs = mergeRecs(kind, ids);
   if (recs.length < 2) return openDuplicates();
   const asSets = [...document.querySelectorAll('#dupesBody [data-set-edition]')].filter(b => b.checked).map(b => b.dataset.setEdition);
+  const picked = f => document.querySelector(`#dupesBody input[name="merge-${f}"]:checked`)?.value;
   const survivor = mergeSurvivor(recs);
-  const merged = mergeRecords(kind, survivor, recs.filter(r => r !== survivor), { asSets });
+  const merged = mergeRecords(kind, survivor, recs.filter(r => r !== survivor), { asSets, title: picked('title'), author: picked('author') });
   const drop = new Set(recs.filter(r => r !== survivor).map(r => r.id));
   const keep = list => list.filter(r => !drop.has(r.id)).map(r => (r.id === merged.id ? merged : r));
-  if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
+  if (kind === 'books') { books = keep(books); save(); }
+  else if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
   else { videoGames = keep(videoGames); saveGames(); }
   renderPage();
   openDuplicates();

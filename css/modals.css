@@ -502,3 +502,7 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .dup-pct.exact { background: color-mix(in srgb, var(--amber-500, #d97706) 25%, transparent); color: var(--text); }
 .dup-pct.high { background: color-mix(in srgb, var(--amber-500, #d97706) 15%, transparent); color: var(--text); }
 .dup-pct.low { border: 1px solid var(--border, currentColor); }
+.merge-choice { border: 1px solid var(--border, currentColor); border-radius: 8px; padding: 0.4rem 0.75rem; margin: 0.6rem 0 0; }
+.merge-choice legend { font-size: 13px; color: var(--text-muted); padding: 0 4px; }
+.merge-choice label { display: flex; gap: 0.5rem; align-items: center; padding: 3px 0; font-size: 14px; }
+.merge-choice input { width: auto; }
