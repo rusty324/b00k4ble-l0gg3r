@@ -531,6 +531,97 @@ function sameRecord(kind, a, b) {
   return false;
 }
 
+// ─── SIMILARITY ───────────────────────────────────────────────────────
+// sameRecord is yes/no. dupScore says how alike two records are, 0–100, for
+// Find duplicates: 100 for anything sameRecord calls the same, less for
+// near-misses — a typo ("Harry Poter"), a subtitle on one side only, an
+// author's initials written differently ("J. Tolkien" / "J.R.R. Tolkien").
+// Each score comes with the reasons, so the list can say why.
+
+// 1 for equal strings, falling towards 0 with each edit (Levenshtein).
+function editRatio(a, b) {
+  if (a === b) return 1;
+  const m = a.length, n = b.length;
+  if (!m || !n) return 0;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+
+// { score 0–1, why } for two titles.
+function titleSimilarity(x, y) {
+  const a = dupTitleKey(x), b = dupTitleKey(y);
+  if (!a || !b) return { score: 0, why: '' };
+  if (a === b) return { score: 1, why: '' };
+  // "Dune: Deluxe Edition" vs "Dune": the same title before a subtitle.
+  const head = t => dupTitleKey(String(t || '').split(/\s*[:(]|\s[-–—]\s/)[0]);
+  const ha = head(x), hb = head(y);
+  if (ha && hb && (ha === b || hb === a || ha === hb) && Math.min(a.length, b.length) >= 3) return { score: 0.9, why: 'subtitle differs' };
+  const r = editRatio(a, b);
+  const short = a.length < b.length ? a : b, long = short === a ? b : a;
+  if (short.length >= 4 && long.startsWith(short)) return { score: Math.max(r, 0.75), why: 'one title is longer' };
+  return { score: r, why: r >= 0.6 ? 'title spelled differently' : 'different titles' };
+}
+
+// 0–1 for two names, or null when either is blank (a blank rules nothing
+// out). Word order is ignored; an initial matches the name it starts.
+function nameSimilarity(x, y) {
+  const a = dupAuthorKey(x).split(' ').filter(Boolean), b = dupAuthorKey(y).split(' ').filter(Boolean);
+  if (!a.length || !b.length) return null;
+  if (a.join(' ') === b.join(' ')) return 1;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const pool = [...long];
+  let sum = 0;
+  for (const w of short) {
+    let best = 0, at = -1;
+    pool.forEach((v, i) => {
+      const s = v === w ? 1 : (w.length === 1 && v[0] === w) || (v.length === 1 && w[0] === v) ? 0.9 : editRatio(w, v);
+      if (s > best) { best = s; at = i; }
+    });
+    if (at >= 0 && best >= 0.75) { sum += best; pool.splice(at, 1); }
+  }
+  return (sum / short.length) * (short.length === long.length ? 1 : 0.9);
+}
+
+// { score: 0–100, why: [reasons] } for two records of the same kind.
+function dupScore(kind, a, b) {
+  const out = (score, why) => ({ score: Math.round(Math.max(0, Math.min(100, score))), why: why.filter(Boolean) });
+  if (kind === 'books') {
+    const ib = bookIsbns(b), ab = bookAsins(b);
+    if ([...bookIsbns(a)].some(x => ib.has(x))) return out(100, ['same ISBN']);
+    if ([...bookAsins(a)].some(x => ab.has(x))) return out(100, ['same ASIN']);
+  }
+  if (kind === 'media' && (a.type || 'movie') !== (b.type || 'movie')) return out(0, []);
+  if (kind === 'wishlist' && (a.type || 'book') !== (b.type || 'book')) return out(0, []);
+  if (kind === 'media' && a.tmdbId != null && b.tmdbId != null && String(a.tmdbId) === String(b.tmdbId)) return out(100, ['same TMDb id']);
+  if (sameRecord(kind, a, b)) {
+    const why = [];
+    if (dupTitleKey(a.title) === dupTitleKey(b.title) && String(a.title).trim() !== String(b.title).trim()) why.push('title written differently');
+    if (kind === 'games' && dupTitleKey(a.title) !== dupTitleKey(b.title)) why.push('another edition');
+    return out(100, why.length ? why : ['same title']);
+  }
+  const ta = kind === 'games' ? splitEdition(a.title).base : a.title, tb = kind === 'games' ? splitEdition(b.title).base : b.title;
+  const t = titleSimilarity(ta, tb);
+  const why = [t.why];
+  let score = t.score * 100;
+  if (kind === 'books' || kind === 'wishlist') {
+    const n = nameSimilarity(kind === 'books' ? a.author : a.creator, kind === 'books' ? b.author : b.creator);
+    if (n !== null) {
+      score = t.score * 70 + n * 30;
+      if (n < 1) why.push(n >= 0.75 ? `${kind === 'books' ? 'author' : 'creator'} written differently` : `different ${kind === 'books' ? 'authors' : 'creators'}`);
+      if (n < 0.75) score = Math.min(score, 60);
+    } else score *= 0.95;
+  } else {
+    const ya = String(a.year || '').trim(), yb = String(b.year || '').trim();
+    if (ya && yb && ya !== yb) { score *= 0.6; why.push('years differ'); }
+  }
+  return out(Math.min(score, 99), why);
+}
+
 function titleSortKey(title) {
   const t = String(title || '').trim();
   // A title that is nothing but an article still has to sort somewhere.
