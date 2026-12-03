@@ -6,6 +6,10 @@ const b64 = s => Buffer.from(s).toString('base64');
 const unb64 = s => Buffer.from(s, 'base64').toString('utf8');
 const BOOK = { id: 1750000000000, title: 'Emma', author: 'A', status: 'read', formats: ['physical'] };
 const LIB = b64(JSON.stringify([BOOK]));
+// This device has already synced with the fake repo's books file (sha r1).
+// Cases about uploads start here: from a first sync, the read-and-compare
+// could still be running when a case's edit lands, and would hold it.
+const SYNCED = { books: [BOOK], ls: { 'booklogger.sha.data/books.json': 'r1' } };
 
 // A GitHub with real sha semantics. `rules` can force a response per method.
 function fakeGitHub(initial = {}, rules = {}) {
@@ -81,7 +85,10 @@ const edit = page => page.evaluate(() => { books[0].notes = 'x' + Math.random();
   ];
   for (const [name, rules, wantStatus, wantPuts, wantWhy, wantFix] of T) {
     const gh = fakeGitHub({ 'data/books.json': { sha: 'r1', text: JSON.stringify([BOOK]) } }, rules);
-    const { ctx, page, errors } = await open(browser, { gh, seed: { books: [BOOK] } });
+    // Already synced with this repo (its sha known here): these cases are
+    // about a failing upload, not the first sync, whose read-and-compare
+    // could otherwise still be running when the edit lands and hold it.
+    const { ctx, page, errors } = await open(browser, { gh, seed: SYNCED });
     gh.log.length = 0;
     await edit(page); await page.waitForTimeout(1500);
     const s = await status(page), p = await problem(page);
@@ -98,7 +105,7 @@ const edit = page => page.evaluate(() => { books[0].notes = 'x' + Math.random();
 
   // ── 2. Healthy: no noise ────────────────────────────────────────────
   { const gh = fakeGitHub({ 'data/books.json': { sha: 'r1', text: JSON.stringify([BOOK]) } });
-    const { ctx, page } = await open(browser, { gh, seed: { books: [BOOK] } });
+    const { ctx, page } = await open(browser, { gh, seed: SYNCED });
     await edit(page); await page.waitForTimeout(1200);
     const s = await status(page), p = await problem(page);
     check('healthy: synced, queue empty, explanation hidden, no tooltip', s.status === 'ok' && s.queue === 0 && p.hidden && p.tip === '', JSON.stringify([s, p.hidden, p.tip]));
@@ -106,7 +113,7 @@ const edit = page => page.evaluate(() => { books[0].notes = 'x' + Math.random();
 
   // ── 3. Retry actually recovers ──────────────────────────────────────
   { const gh = fakeGitHub({ 'data/books.json': { sha: 'r1', text: JSON.stringify([BOOK]) } }, { PUT: { status: 500, body: { message: 'Server Error' } } });
-    const { ctx, page } = await open(browser, { gh, seed: { books: [BOOK] } });
+    const { ctx, page } = await open(browser, { gh, seed: SYNCED });
     await edit(page); await page.waitForTimeout(1200);
     check('retry: stuck while GitHub is failing', (await status(page)).status === 'pending');
     gh.rules.PUT.on = false;                                   // GitHub recovers
