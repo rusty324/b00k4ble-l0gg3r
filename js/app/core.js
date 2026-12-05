@@ -184,6 +184,7 @@ function renderLinkButtons(links, compact) {
 // links are marked as such: they open nothing without the app installed,
 // which is a real trade-off the user should see while typing.
 function previewLinks(prefix) {
+  if (linkPillMode(prefix)) return;   // pills are their own preview (link-pills.js)
   const ta  = document.getElementById(`${prefix}-links`);
   const box = document.getElementById(`${prefix}-links-preview`);
   if (!ta || !box) return;
@@ -238,7 +239,7 @@ function pasteMsg(prefix, text, bad) {
 // so a half-typed line the user is still working on is not thrown away.
 async function pasteLink(prefix) {
   const ta = document.getElementById(`${prefix}-links`);
-  if (!ta) return;
+  if (!ta && !linkPillMode(prefix)) return;
   if (!navigator.clipboard || !navigator.clipboard.readText) {
     return pasteMsg(prefix, 'This browser will not share the clipboard — paste into the box above.', true);
   }
@@ -250,6 +251,9 @@ async function pasteLink(prefix) {
   const url = firstUrlIn(text);
   if (!url) return pasteMsg(prefix, 'No link on the clipboard. Copy one from the service first.', true);
 
+  if (linkPillMode(prefix)) {
+    return pasteMsg(prefix, addLinkPill(prefix, url) ? `Added ${linkServiceName(url)}.` : `That ${linkServiceName(url)} link is already here.`, false);
+  }
   const raw = ta.value.replace(/\s+$/, '');
   if (normalizeLinks(raw.split('\n')).includes(url)) {
     return pasteMsg(prefix, `That ${linkServiceName(url)} link is already here.`, false);
@@ -264,13 +268,15 @@ async function pasteLink(prefix) {
 }
 
 function readLinksField(prefix) {
+  if (linkPillMode(prefix)) return linkPillsForSave(prefix);
   const ta = document.getElementById(`${prefix}-links`);
   return ta ? normalizeLinks(ta.value.split('\n')) : [];
 }
 
 function setLinksField(prefix, links) {
   const ta = document.getElementById(`${prefix}-links`);
-  if (ta) ta.value = normalizeLinks(links).join('\n');
+  if (linkPillMode(prefix)) setLinkPills(prefix, links);
+  else if (ta) ta.value = normalizeLinks(links).join('\n');
   // readText() is missing entirely in some browsers, so offer the button
   // only where it can work; a click still reports a refusal on its own.
   const btn = document.getElementById(`${prefix}-links-paste`);

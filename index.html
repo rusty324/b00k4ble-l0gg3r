@@ -281,14 +281,15 @@
     </div>
 
     <div class="form-group">
-      <label for="f-links">Where I own this <span class="opt">(optional — one link per line)</span></label>
-      <textarea id="f-links" class="links-input" placeholder="https://read.amazon.com/?asin=…" oninput="previewLinks('f')"></textarea>
+      <label for="f-links-input">Where I own this <span class="opt">(optional)</span></label>
+      <input type="text" class="plain" id="f-links-input" inputmode="url" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+             placeholder="Paste or type a link, press Enter…" onkeydown="linkPillKey(event, 'f')" onpaste="linkPillPaste(event, 'f')">
+      <div class="genre-pills link-pills" id="f-links-pills"></div>
       <div class="links-row">
         <button type="button" class="btn btn-sm" id="f-links-paste" onclick="pasteLink('f')">Paste link</button>
         <span class="paste-msg" id="f-links-msg"></span>
       </div>
-      <div class="hint">Copy the link from the service's own Share button, then tap Paste. On a phone it will usually open the app. An app link such as <code>youtube://</code> also works, but only where that app is installed.</div>
-      <div class="link-preview" id="f-links-preview"></div>
+      <div class="hint">Enter a link and it becomes a pill; tap a pill, then tap it again to remove it. Copy a link from the service's own Share button and tap Paste, or paste it above. On a phone it will usually open the app. An app link such as <code>youtube://</code> also works, but only where that app is installed.</div>
     </div>
 
     <div class="form-group">
@@ -997,6 +998,7 @@
 <script src="js/app/bulk-edit.js"></script>
 <script src="js/app/series-editor.js"></script>
 <script src="js/app/anthology.js"></script>
+<script src="js/app/link-pills.js"></script>
 <script src="js/app/form-tabs.js"></script>
 <script src="js/app/series-view.js"></script>
 <script src="js/app/set-view.js"></script>
