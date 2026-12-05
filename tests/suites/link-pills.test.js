@@ -48,6 +48,15 @@ const BOOKS = [{ id: 1700000000001, title: 'Dungeon Crawler Carl', author: 'Matt
   await page.fill(input, 'youtube://watch?v=abc123'); await page.press(input, 'Enter');
   check('an app link is a pill marked as an app', (await pills()).includes('YouTube app') && await page.locator('#f-links-pills .link-pill-app').count() === 1, J(await pills()));
 
+  // a service's short share address reads as the service
+  const names = await page.evaluate(() => ['https://youtu.be/dQw4w9WgXcQ', 'https://music.youtube.com/watch?v=x', 'https://amzn.to/3abc', 'https://a.co/d/xyz', 'https://spotify.link/abc', 'https://www.youtube.com/watch?v=x']
+    .map(u => linkServiceName(u)));
+  check('short share addresses are named for the service (youtu.be → YouTube)', J(names) === J(['YouTube', 'YouTube', 'Amazon', 'Amazon', 'Spotify', 'YouTube']), J(names));
+  await page.fill(input, 'https://youtu.be/dQw4w9WgXcQ'); await page.press(input, 'Enter');
+  check('…and a youtu.be pill says YouTube (told apart from the app link by its tail)', (await pills()).some(p => /^YouTube · dQw4/.test(p)), J(await pills()));
+  await page.locator('#f-links-pills .link-pill').filter({ hasText: /YouTube · dQw4/ }).click();
+  await page.locator('#f-links-pills .link-pill').filter({ hasText: /YouTube · dQw4/ }).click();
+
   // two from one service
   await page.fill(input, 'https://www.audible.com/pd/B0OTHER123'); await page.press(input, 'Enter');
   const audibles = (await pills()).filter(p => p.startsWith('Audible'));

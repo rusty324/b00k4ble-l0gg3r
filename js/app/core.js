@@ -57,6 +57,11 @@ const LINK_SERVICES = [
   ['paramountplus.com', 'Paramount+'],   ['peacocktv.com',     'Peacock'],
   ['bbc.co.uk',         'BBC iPlayer'],  ['itv.com',           'ITVX'],
   ['youtube.com',       'YouTube'],      ['channel4.com',      'Channel 4'],
+  // The short addresses a share sheet copies, which would otherwise read as
+  // the raw host ("youtu.be", "amzn.to").
+  ['youtu.be',          'YouTube'],      ['amzn.to',           'Amazon'],
+  ['amzn.eu',           'Amazon'],       ['a.co',              'Amazon'],
+  ['spotify.link',      'Spotify'],      ['goodreads.page.link', 'Goodreads'],
   ['read.amazon.com',   'Kindle'],       ['audible.com',       'Audible'],
   ['audible.co.uk',     'Audible'],      ['amazon.com',        'Amazon'],
   ['amazon.co.uk',      'Amazon'],       ['kobo.com',          'Kobo'],
