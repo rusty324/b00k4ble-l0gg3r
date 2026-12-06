@@ -123,7 +123,24 @@ function linkServiceName(url) {
       if (!best || domain.length > best[0].length) best = [domain, name];
     }
   }
-  return best ? best[1] : host;   // unknown domains still get a usable label
+  if (best) return best[1];
+  return selfHostedService(u) || host;   // unknown domains still get a usable label
+}
+
+// Servers people run at home have no fixed domain — `192.168.1.20:13378`,
+// `abs.example.lan`, whatever the reverse proxy says — so they are named by the
+// shape of the page address instead. Only reached for a host the table above
+// does not know, so a real store's /book/123 is never mistaken for Calibre.
+//   Audiobookshelf  …/item/li_<id>             (ids always start li_)
+//   Calibre-Web     …/book/<n>  …/read/<n>/<format>
+//   Jellyfin        …/web/…#/details?id=<id>   (older builds: #!/details?id=)
+// A path prefix (a reverse proxy serving /abs/) is fine: each pattern is
+// anchored at the end, not the start.
+function selfHostedService(u) {
+  if (/\/item\/li_[\w-]+\/?$/.test(u.pathname)) return 'Audiobookshelf';
+  if (/\/(book\/\d+|read\/\d+\/\w+)\/?$/.test(u.pathname)) return 'Calibre';
+  if (/\/web\/(index\.html)?$/.test(u.pathname) && /^#!?\/details\?(.*&)?id=/.test(u.hash)) return 'Jellyfin';
+  return null;
 }
 
 function normalizeLinks(raw) {
