@@ -23,10 +23,6 @@ const note = page => page.evaluate(() => document.getElementById('updatedNote').
   await ctx.route('**/fonts.g**', r => r.abort());
   await ctx.route('**/data/*.json', r => r.abort());
   await ctx.route('**/api.github.com/**', r => r.abort());
-  // Cover and description lookups run in the background and, on a runner with a
-  // real network, can land at any moment — changing a book (and queueing a save)
-  // between two of this suite's checks. Nothing here is about them.
-  await ctx.route(/openlibrary\.org|audnex\.us|googleapis\.com|themoviedb\.org/, r => r.abort());
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
