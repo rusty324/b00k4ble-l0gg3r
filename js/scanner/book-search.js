@@ -281,6 +281,19 @@ async function olSearch(query) {
     .map(x => x.r);
 }
 
+// What the Kindle app copies is two lines — the sentence, then the link — and a
+// one-line box deals with a pasted line break however its browser likes
+// (some drop it, gluing the author to "https://…" so the link is lost). So a
+// pasted line break becomes a space, and the lookup runs as if it were typed.
+function olPaste(e) {
+  const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+  if (!/[\r\n]/.test(text)) return;                  // one line: the browser's own paste is fine
+  e.preventDefault();
+  const el = e.target;
+  el.setRangeText(text.replace(/\s*[\r\n]+\s*/g, ' ').trim(), el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function olAC() {
   const input = document.getElementById('f-ol');
   const query = input.value.trim();
