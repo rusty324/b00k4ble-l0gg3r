@@ -45,6 +45,12 @@ const MEDIA = [
       other: s('books', b(8), b(9)), emma: s('books', b(10), b(11)), remake: s('media', m(1), m(2)), god: s('media', m(3), m(4)),
       sym: s('books', b(3), b(1)).score === s('books', b(1), b(3)).score };
   });
+  // The scanner scripts' own titleSimilarity (a number, used to rank TMDb, Open
+  // Library and Identify results) must not be shadowed by anything in core.js:
+  // a same-named function there once turned every ranking score into NaN.
+  const sim = await page.evaluate(() => [titleSimilarity('Dune', 'Dune'), titleSimilarity('Dune', 'Dune Messiah'), titleSimilarity('', 'x')]);
+  check('titleSimilarity is still the scanner\'s number (1 for equal titles, lower for different, 0 for blank)',
+    sim.every(x => typeof x === 'number') && sim[0] === 1 && sim[1] > 0 && sim[1] < 1 && sim[2] === 0, J(sim));
   check('an exact match scores 100', sc.hp.score === 100, J(sc.hp));
   check('typos and a shorter author score high but below 100', sc.typo.score >= 80 && sc.typo.score < 100 && sc.typo.why.includes('title spelled differently'), J(sc.typo));
   check('"The Hobit" by "J. Tolkien" is a near-miss of The Hobbit', sc.hob.score >= 80 && sc.hob.score < 100, J(sc.hob));

@@ -153,11 +153,52 @@ async function lookupAmazonId(asin) {
   } : null;
 }
 
+// The Kindle app's Share → Copy gives a sentence, not just a link:
+//   I think you might like this book: How to Defeat a Demon King in Ten Easy
+//   Steps (Error: Hero Not Found Book 1) by Andrew Rowe https://www.amazon.com/dp/B0F2JFR6JF?ref_=…
+// which already says the title, the series and its number, and the author —
+// more than any catalogue is likely to know about a new Kindle-only book.
+// -> { title, author, series } or null when the text is not that shape.
+function parseShareText(q) {
+  const url = firstUrlIn(q);
+  if (!url) return null;
+  let t = String(q).replace(url, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(?:I think you might like|you might like|check out)[^:]{0,40}:\s*/i, '');
+  const m = t.match(/^(.+)\s+by\s+(.+)$/i);        // the last " by": a title can hold one ("Led by Fire")
+  if (!m) return null;
+  let title = m[1].trim(), series = '';
+  // "(Series Name Book 3)" at the end of the title — also "Name, Book 3", "Name #3", "Name Vol. 3".
+  const sm = title.match(/^(.*?)\s*\(([^()]*?)\s*,?\s*(?:Book|Vol\.?|Volume|#)\s*(\d+(?:\.\d+)?)\)\s*$/i);
+  if (sm && sm[1].trim() && sm[2].trim()) { title = sm[1].trim(); series = `${sm[2].trim()} #${sm[3]}`; }
+  const author = m[2].trim().split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).join(', ');
+  return title && author ? { title, author, series } : null;
+}
+
+// A shared title is what the user named, so a catalogue only adds to it — a
+// cover, a year, genres — and only when it is evidently the same book.
+async function enrichShared(share, asin) {
+  try {
+    const byId = await lookupAmazonId(asin);
+    if (byId) return byId;
+  } catch { /* fall through to a title search */ }
+  try {
+    const hits = await searchOpenLibrary(share.title, share.author);
+    const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+    return hits.find(h => titleSimilarity(norm(h.title), norm(share.title)) >= 0.8) || null;
+  } catch { return null; }
+}
+
 // The shapes a Kindle / Amazon link can come back as, best first. The
 // reader's own links (read.amazon.*) are Kindle editions; a store page might
 // be an audiobook, so Audible is asked too. Nothing found still gives one
 // result that files the ASIN and link, so the share is not wasted.
-async function lookupAmazonLink(id, kind) {
+async function lookupAmazonLink(id, kind, share) {
+  if (share) {
+    // Shared from the Kindle app: the text is the book. Ask a catalogue only for extras.
+    const extra = await enrichShared(share, id) || {};
+    return [{ source: 'ol', kindle: true, fromShare: true, asin: id, title: share.title, author: share.author,
+      series: share.series, year: extra.year || '', coverUrl: extra.coverUrl || '', key: extra.key || '' }];
+  }
   const asks = [lookupAmazonId(id)];
   if (kind !== 'kindle') asks.push(lookupASIN(id));
   const done = await Promise.allSettled(asks);
@@ -177,7 +218,7 @@ async function olSearch(query) {
   const fromUrl = asinFromUrl(q);
   const id = fromUrl || (AUDIBLE_ID.test(bareId(q)) ? bareId(q) : null);
   const kind = fromUrl ? amazonLinkKind(q) : null;
-  if (fromUrl && kind !== 'audible') return lookupAmazonLink(fromUrl, kind);
+  if (fromUrl && kind !== 'audible') return lookupAmazonLink(fromUrl, kind, parseShareText(q));
 
   // A pasted link, or a B-prefixed id: Audible is the only thing it can mean.
   if (id && (fromUrl || AUDIBLE_ONLY.test(id))) {
@@ -289,7 +330,7 @@ function renderOlAC() {
         : `<div class="tmdb-thumb tmdb-thumb-empty">📚</div>`}
       <div class="tmdb-meta">
         <div class="tmdb-title">${esc(r.stub ? `Kindle book ${r.asin}` : r.title)}${r.source === 'audible' ? ' <span class="src-badge">Audible</span>' : r.kindle ? ' <span class="src-badge">Kindle</span>' : ''}</div>
-        <div class="tmdb-sub">${r.stub ? 'Not found in the catalogues checked — adds its ASIN and link; fill in the rest' : [r.author, r.year].filter(Boolean).map(esc).join(' · ')}</div>
+        <div class="tmdb-sub">${r.stub ? 'Not found in the catalogues checked — adds its ASIN and link; fill in the rest' : [r.author, r.series, r.year].filter(Boolean).map(esc).join(' · ')}</div>
         ${r.narrator ? `<div class="tmdb-sub">Read by ${esc(r.narrator)}</div>` : ''}
       </div>
     </div>`).join('');
@@ -353,7 +394,7 @@ function olPick(i) {
     paintDup('books');
     return;
   }
-  const filledFrom = `Filled from ${r.source === 'audible' ? 'Audible' : 'Open Library'}: ${r.title}${r.year ? ' (' + r.year + ')' : ''}`;
+  const filledFrom = `Filled from ${r.fromShare ? 'your Kindle share' : r.source === 'audible' ? 'Audible' : 'Open Library'}: ${r.title}${r.year ? ' (' + r.year + ')' : ''}`;
   olHint(filledFrom);
   paintDup('books');      // already in the library? (title/author/ISBN/ASIN all set now)
 

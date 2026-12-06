@@ -33,6 +33,13 @@ async function launch(opts = {}) {
   // { formTabs: true } to test the tabs themselves.
   browser.newContext = async ({ formTabs, ...o } = {}) => {
     const ctx = await newContext({ serviceWorkers: 'block', ...o });
+    // The app looks up covers, descriptions and metadata in the background
+    // (Open Library, Audnexus, Google Books, TMDb). On a runner with a real
+    // network those answers land at arbitrary moments, edit a book behind a
+    // suite's back and queue saves — which loses a sync merge or moves a date.
+    // So by default none of it reaches the network. This is registered first,
+    // so a suite's own route for the same host (a fake lookup) takes priority.
+    await ctx.route(/^https?:\/\/([^/]*\.)?(openlibrary\.org|audnex\.us|themoviedb\.org|tmdb\.org)(\/|\?|$)|^https?:\/\/www\.googleapis\.com\/books\//, r => r.abort());
     if (!formTabs) await ctx.addInitScript(() => { try { if (localStorage.getItem('formTabsAll') === null) localStorage.setItem('formTabsAll', '1'); } catch { /* no storage */ } });
     return ctx;
   };
