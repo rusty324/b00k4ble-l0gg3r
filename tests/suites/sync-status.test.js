@@ -61,7 +61,12 @@ async function open(browser, { gh, seed = {} }) {
   // Settled = the repo's books file has been read (whatever the status says:
   // several cases here make uploads fail on purpose), plus a moment for the
   // merge that follows the read.
-  for (let t = 0; t < 150 && !gh.log.some(l => l.startsWith('GET data/books.json')); t++) await page.waitForTimeout(100);
+  // A device that already knows the repo's sha and has nothing queued does
+  // not read the file at all, so there is nothing to wait for (waiting anyway
+  // cost the full 15s on nine of this suite's cases).
+  const ls = seed.ls || {};
+  const readsRepo = !(ls['booklogger.sha.data/books.json'] && !(ls['booklogger.queue'] || []).length);
+  for (let t = 0; readsRepo && t < 150 && !gh.log.some(l => l.startsWith('GET data/books.json')); t++) await page.waitForTimeout(100);
   await page.waitForTimeout(300);
   return { ctx, page, errors };
 }
