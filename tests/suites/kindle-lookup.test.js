@@ -106,6 +106,27 @@ const KSHARE = `https://read.amazon.com/kp/kshare?asin=${ASIN}&id=abcDEF123`;
   await page.evaluate(() => closeModal());
   olByTitle = [];
 
+  // ── 2c. The share text arrives on two lines ────────────────────────
+  // (the sentence, then the link) — and a one-line box must not lose the join.
+  olDocs = []; olByTitle = [];
+  await page.click('#addBtn'); await page.waitForSelector('#modal.open');
+  const two = await page.evaluate(() => {
+    const el = document.getElementById('f-ol'); el.focus();
+    const text = 'I think you might like this book: How to Defeat a Demon King in Ten Easy Steps (Error: Hero Not Found Book 1) by Andrew Rowe\r\nhttps://www.amazon.com/dp/B0F2JFR6JF?ref_=quick_view_ref_tag\n';
+    // A real paste event on the field (so the page's own onpaste wiring runs), with the clipboard text attached.
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'clipboardData', { value: { getData: () => text } });
+    el.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented, value: el.value };
+  });
+  check('a two-line paste is joined with a space (not glued), and the default paste is stopped',
+    two.prevented && /Andrew Rowe https:\/\/www\.amazon\.com\/dp\/B0F2JFR6JF/.test(two.value) && !/[\r\n]/.test(two.value), J(two));
+  await page.waitForTimeout(900);
+  check('…and the lookup runs on it: the book appears', /How to Defeat a Demon King/.test(await page.textContent('#ol-ac')) && /Andrew Rowe/.test(await page.textContent('#ol-ac')), await page.textContent('#ol-ac'));
+  const one = await page.evaluate(() => { let prevented = false; olPaste({ clipboardData: { getData: () => 'Dune Herbert' }, preventDefault() { prevented = true; }, target: document.getElementById('f-ol') }); return prevented; });
+  check('a one-line paste is left to the browser', one === false);
+  await page.evaluate(() => closeModal());
+
   // ── 3. A Kindle link nothing knows: the ASIN and link are still filed ──
   olDocs = [];
   await page.click('#addBtn'); await page.waitForSelector('#modal.open');
