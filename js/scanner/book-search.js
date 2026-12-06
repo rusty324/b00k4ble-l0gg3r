@@ -45,10 +45,32 @@ function bareId(q) {
 // slug (/pd/Dune-Audiobook/B0036I54I6) and sometimes not (/pd/0593343050),
 // with tracking parameters after it. Pulling it out beats making the user
 // find it themselves.
+// Kindle's Share puts it in the query instead (read.amazon.com/kp/kshare?asin=…
+// &id=…), and a share sheet wraps the link in a sentence — so the first link
+// in the text is the one read.
+const AMAZON_HOSTS = /(?:^|\.)(?:audible|amazon)\.[a-z.]+$|^(?:www\.)?amzn\.com$/i;
+// What Amazon's apps copy when a book is shared as a short link. It only
+// redirects, and a browser page cannot follow a redirect to another origin.
+const AMAZON_SHORT = /^(?:a\.co|amzn\.to|amzn\.eu|amzn\.asia|amzn\.in)$/i;
+
+function linkHost(q) {
+  try { return new URL(firstUrlIn(q) || String(q).trim()).hostname.toLowerCase(); } catch { return ''; }
+}
+const isShortAmazonLink = q => AMAZON_SHORT.test(linkHost(q));
+
+// 'audible', 'kindle' (the Kindle reader's own links) or 'amazon' (a store
+// page, which could be any edition), or null for anything else.
+function amazonLinkKind(q) {
+  const h = linkHost(q);
+  if (!AMAZON_HOSTS.test(h)) return null;
+  return /(?:^|\.)audible\./.test(h) ? 'audible' : /^read\.amazon\./.test(h) ? 'kindle' : 'amazon';
+}
+
 function asinFromUrl(q) {
   let u;
-  try { u = new URL(String(q).trim()); } catch { return null; }
-  if (!/(?:^|\.)(?:audible|amazon)\.[a-z.]+$/i.test(u.hostname)) return null;
+  try { u = new URL(firstUrlIn(q) || String(q).trim()); } catch { return null; }
+  if (!AMAZON_HOSTS.test(u.hostname)) return null;
+  for (const [k, v] of u.searchParams) if (/^asin$/i.test(k) && AUDIBLE_ID.test(v)) return v.toUpperCase();
   const segs = u.pathname.split('/').filter(Boolean);
   for (let i = segs.length - 1; i >= 0; i--) {
     if (AUDIBLE_ID.test(segs[i])) return segs[i].toUpperCase();
@@ -117,6 +139,35 @@ async function lookupASIN(raw) {
   };
 }
 
+// A Kindle (or other Amazon) id in Open Library, which records Amazon ids on
+// the editions it knows — patchy for Kindle-only books, so a miss is normal.
+async function lookupAmazonId(asin) {
+  const params = new URLSearchParams({ q: `id_amazon:${asin}`, limit: '3', fields: 'key,title,author_name,first_publish_year,cover_i,isbn' });
+  const res = await fetchWithTimeout(`${OPENLIBRARY_SEARCH_URL}?${params}`);
+  if (!res.ok) throw new Error(`Open Library error (HTTP ${res.status})`);
+  const d = ((await res.json()).docs || []).find(x => x.title);
+  return d ? {
+    source: 'ol', kindle: true, asin, title: String(d.title), author: (d.author_name || [])[0] || '',
+    year: d.first_publish_year ? String(d.first_publish_year) : '',
+    coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', key: d.key || '',
+  } : null;
+}
+
+// The shapes a Kindle / Amazon link can come back as, best first. The
+// reader's own links (read.amazon.*) are Kindle editions; a store page might
+// be an audiobook, so Audible is asked too. Nothing found still gives one
+// result that files the ASIN and link, so the share is not wasted.
+async function lookupAmazonLink(id, kind) {
+  const asks = [lookupAmazonId(id)];
+  if (kind !== 'kindle') asks.push(lookupASIN(id));
+  const done = await Promise.allSettled(asks);
+  const out = [];
+  done.forEach(r => { if (r.status === 'fulfilled' && r.value) out.push(r.value); });
+  if (out.length) return out;
+  if (done.every(r => r.status === 'rejected')) throw done[0].reason;
+  return [{ source: 'kindle', kindle: true, asin: id, title: '', author: '', stub: true }];
+}
+
 // A bare 10/13-digit query is an ISBN, so look it up directly rather than
 // treating the digits as a title.
 async function olSearch(query) {
@@ -125,6 +176,8 @@ async function olSearch(query) {
 
   const fromUrl = asinFromUrl(q);
   const id = fromUrl || (AUDIBLE_ID.test(bareId(q)) ? bareId(q) : null);
+  const kind = fromUrl ? amazonLinkKind(q) : null;
+  if (fromUrl && kind !== 'audible') return lookupAmazonLink(fromUrl, kind);
 
   // A pasted link, or a B-prefixed id: Audible is the only thing it can mean.
   if (id && (fromUrl || AUDIBLE_ONLY.test(id))) {
@@ -195,7 +248,14 @@ function olAC() {
 
   _olTimer = setTimeout(async () => {
     const seq = ++_olSeq;
+    if (isShortAmazonLink(query) && !asinFromUrl(query)) {
+      closeOlAC(); _olResults = [];
+      olHint("That is a short Amazon link (a.co, amzn.to), which can't be followed from here. In the Kindle app, open the book and choose Share, then Copy link — or paste the read.amazon.com link.", true);
+      return;
+    }
+    const aKind = asinFromUrl(query) ? amazonLinkKind(query) : null;
     olHint(isAmbiguousId(query) ? 'Looking up on Audible and Open Library…'
+         : aKind === 'kindle' || aKind === 'amazon' ? 'Looking up the Kindle book…'
          : isAsinQuery(query)     ? 'Looking up ASIN on Audible…'
          : isIsbnQuery(query)     ? 'Looking up ISBN…'
          : 'Searching…');
@@ -206,7 +266,8 @@ function olAC() {
       renderOlAC();
       olHint(results.length ? ''
         : isAmbiguousId(query) ? 'Not found on Audible or Open Library.'
-        : isAsinQuery(query) ? `No Audible book with that ASIN (tried ${audnexusRegion()}${audnexusRegion() === 'us' ? '' : ' and us'}).`
+        : isAsinQuery(query) && !asinFromUrl(query) ? `No Audible book with that ASIN (tried ${audnexusRegion()}${audnexusRegion() === 'us' ? '' : ' and us'}).`
+        : isAsinQuery(query) && aKind === 'audible' ? `No Audible book with that ASIN (tried ${audnexusRegion()}${audnexusRegion() === 'us' ? '' : ' and us'}).`
         : 'No matches on Open Library.');
     } catch (err) {
       if (seq !== _olSeq) return;
@@ -227,8 +288,8 @@ function renderOlAC() {
         ? `<img class="tmdb-thumb" src="${esc(r.coverUrl)}" alt="" loading="lazy">`
         : `<div class="tmdb-thumb tmdb-thumb-empty">📚</div>`}
       <div class="tmdb-meta">
-        <div class="tmdb-title">${esc(r.title)}${r.source === 'audible' ? ' <span class="src-badge">Audible</span>' : ''}</div>
-        <div class="tmdb-sub">${[r.author, r.year].filter(Boolean).map(esc).join(' · ')}</div>
+        <div class="tmdb-title">${esc(r.stub ? `Kindle book ${r.asin}` : r.title)}${r.source === 'audible' ? ' <span class="src-badge">Audible</span>' : r.kindle ? ' <span class="src-badge">Kindle</span>' : ''}</div>
+        <div class="tmdb-sub">${r.stub ? 'Not found in the catalogues checked — adds its ASIN and link; fill in the rest' : [r.author, r.year].filter(Boolean).map(esc).join(' · ')}</div>
         ${r.narrator ? `<div class="tmdb-sub">Read by ${esc(r.narrator)}</div>` : ''}
       </div>
     </div>`).join('');
@@ -250,29 +311,48 @@ function olACKey(e) {
   if (items[_olIndex]) items[_olIndex].scrollIntoView({ block: 'nearest' });
 }
 
+// The ownership link a lookup knows: added unless the book already has a link
+// from that service (a second Audible pill for the same book is noise).
+function addOwnershipLink(url) {
+  const name = linkServiceName(url);
+  if (typeof linkPillMode === 'function' && linkPillMode('f')) {
+    if (!(_linkPills.f || []).some(u => linkServiceName(u) === name)) addLinkPill('f', url);
+    return;
+  }
+  const links = document.getElementById('f-links');
+  if (links && !links.value.trim()) { links.value = url; previewLinks('f'); }
+}
+
 function olPick(i) {
   const r = _olResults[i];
   if (!r) return;
-  document.getElementById('f-title').value  = r.title;
-  document.getElementById('f-author').value = r.author || '';
+  if (r.title)  document.getElementById('f-title').value  = r.title;
+  if (r.author) document.getElementById('f-author').value = r.author;
   if (r.coverUrl) document.getElementById('f-coverUrl').value = r.coverUrl;
   if (r.series)   setSeriesFields(r.series);
-  if (r.source !== 'audible' && (r.isbn || r.asin)) fillBookCopy({ isbn: r.isbn, asin: r.asin });
+  if (r.kindle) {
+    // A Kindle edition: its ASIN goes on an e-book copy (not the print copy a
+    // bare ASIN would land on), with a link that opens it in Kindle.
+    fillBookCopy({ format: 'ebook', asin: r.asin });
+    addOwnershipLink(`https://read.amazon.com/?asin=${r.asin}`);
+  } else if (r.source !== 'audible' && (r.isbn || r.asin)) fillBookCopy({ isbn: r.isbn, asin: r.asin });
 
   if (r.source === 'audible') {
     // An Audible result is an audiobook by definition, and its ASIN is
     // enough to build the ownership link — both land in visible fields the
     // user can undo before saving, rather than being applied at save time.
     fillBookCopy({ format: 'audio', asin: r.asin, isbn: r.isbn, narrator: r.narrator });
-    const links = document.getElementById('f-links');
-    if (links && !links.value.trim() && r.asin) {
-      links.value = `https://www.audible.com/pd/${r.asin}`;
-      previewLinks('f');
-    }
+    if (r.asin) addOwnershipLink(`https://www.audible.com/pd/${r.asin}`);
   }
 
   closeOlAC();
   document.getElementById('f-ol').value = '';
+  if (r.stub) {
+    olHint(`Added the Kindle ASIN ${r.asin} and its link. Type the title and author.`);
+    document.getElementById('f-title').focus();
+    paintDup('books');
+    return;
+  }
   const filledFrom = `Filled from ${r.source === 'audible' ? 'Audible' : 'Open Library'}: ${r.title}${r.year ? ' (' + r.year + ')' : ''}`;
   olHint(filledFrom);
   paintDup('books');      // already in the library? (title/author/ISBN/ASIN all set now)
