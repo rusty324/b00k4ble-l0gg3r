@@ -107,7 +107,7 @@
         <input type="search" id="searchInput" placeholder="Search title, author, series, or genre…" aria-label="Search books" oninput="debouncedRender()">
         <button type="button" class="search-clear" aria-label="Clear search" onclick="clearSearch(this)">&times;</button>
       </div>
-      <select class="sort-select" id="sortSelect" aria-label="Sort books" onchange="render()">
+      <select class="sort-select" id="sortSelect" aria-label="Sort books" onchange="setBookSort(this.value)">
         <option value="added-desc">Newest added</option>
         <option value="added-asc">Oldest added</option>
         <option value="title-asc">Title A–Z</option>

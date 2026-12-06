@@ -96,6 +96,11 @@ function renderBookGenreFilter() {
 }
 
 
+function setBookSort(val) {
+  saveSortPref(viewMode === 'series' ? 'series' : 'books', val);
+  render();
+}
+
 // ─── MAIN RENDER (books tab) ──────────────────────────────────────────
 function render() {
   // First, so an early return below (an empty library, say) cannot skip it.

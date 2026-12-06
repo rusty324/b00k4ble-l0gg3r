@@ -177,6 +177,7 @@ function setMediaFilter(key, val) {
 
 function setMediaSort(val) {
   mediaSort = val;
+  saveSortPref('media', val);
   renderMedia();
 }
 
