@@ -615,7 +615,7 @@ function editRatio(a, b) {
 }
 
 // { score 0–1, why } for two titles.
-function titleSimilarity(x, y) {
+function dupTitleSimilarity(x, y) {
   const a = dupTitleKey(x), b = dupTitleKey(y);
   if (!a || !b) return { score: 0, why: '' };
   if (a === b) return { score: 1, why: '' };
@@ -667,7 +667,7 @@ function dupScore(kind, a, b) {
     return out(100, why.length ? why : ['same title']);
   }
   const ta = kind === 'games' ? splitEdition(a.title).base : a.title, tb = kind === 'games' ? splitEdition(b.title).base : b.title;
-  const t = titleSimilarity(ta, tb);
+  const t = dupTitleSimilarity(ta, tb);
   const why = [t.why];
   let score = t.score * 100;
   if (kind === 'books' || kind === 'wishlist') {
