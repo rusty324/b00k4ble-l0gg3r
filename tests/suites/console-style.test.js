@@ -19,12 +19,15 @@ const { check, finish } = reporter();
   await page.goto(BASE + '/index.html'); await page.waitForTimeout(600);
   const attr = n => page.evaluate(n => document.documentElement.getAttribute(n), n);
   const st = (sel, p) => page.evaluate(([sel, p]) => getComputedStyle(document.querySelector(sel))[p], [sel, p]);
+  // Colours ease in over 0.1-0.2s; a fixed sleep can read one mid-way on a busy
+  // runner (WebKit once saw the tab at alpha 0.6). Poll for the final value.
+  const settled = async (sel, p, want) => { let v; for (let t = 0; t < 30; t++) { v = await st(sel, p); if (v === want) break; await page.waitForTimeout(100); } return v; };
   await page.click('#settingsBtn'); await page.click('#settingsThemeBtn'); await page.waitForTimeout(350);
   check('Console is offered as a style', await page.locator('#lookBody [data-look-style="console"]').count() === 1);
   await page.click('#lookBody [data-look-style="console"]'); await page.waitForTimeout(250);
   check('one tap sets the style, dark mode and the Console font', await attr('data-style') === 'console' && await attr('data-theme') === 'dark' && await attr('data-font') === 'console');
-  check('the page is black', (await st('body', 'backgroundColor')) === 'rgb(0, 0, 0)');
-  check('the active tab is a peach block', (await st('.tab.active', 'backgroundColor')) === 'rgb(255, 153, 102)', await st('.tab.active', 'backgroundColor'));
+  check('the page is black', (await settled('body', 'backgroundColor', 'rgb(0, 0, 0)')) === 'rgb(0, 0, 0)');
+  check('the active tab is a peach block', (await settled('.tab.active', 'backgroundColor', 'rgb(255, 153, 102)')) === 'rgb(255, 153, 102)', await st('.tab.active', 'backgroundColor'));
   check('a card has one rounded diagonal', await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.book-card, .book-row')); return parseFloat(c.borderTopLeftRadius) > 10 && parseFloat(c.borderTopRightRadius) < 1; }));
   check('labels use Antonio', /Antonio/.test(await st('.tab', 'fontFamily')), await st('.tab', 'fontFamily'));
   check('status is a block with its word', await page.evaluate(() => { const b = document.querySelector('.badge-read'); return !b || (/read/i.test(b.textContent) && getComputedStyle(b).backgroundColor === 'rgb(153, 204, 255)'); }));
