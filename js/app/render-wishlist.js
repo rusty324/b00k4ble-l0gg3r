@@ -113,6 +113,7 @@ function setWishlistFilter(key, val) {
 
 function setWishlistSort(val) {
   wishlistSort = val;
+  saveSortPref('wishlist', val);
   renderWishlist();
 }
 

@@ -28,12 +28,27 @@ let activeTab = localStorage.getItem('activeTab') || 'books';
 // Migrate old tab IDs that no longer exist
 if (!['books', 'media', 'wishlist', 'games', 'stats'].includes(activeTab)) activeTab = 'books';
 
+// Last-used sort per library, kept on this device only (not synced). A saved
+// value that no longer exists falls back to the default.
+const SORT_PREF_KEY = 'sortPrefs';
+function readSortPref(name, valid, fallback) {
+  try { const v = (JSON.parse(localStorage.getItem(SORT_PREF_KEY)) || {})[name]; return valid.includes(v) ? v : fallback; }
+  catch { return fallback; }
+}
+function saveSortPref(name, val) {
+  try {
+    const m = JSON.parse(localStorage.getItem(SORT_PREF_KEY)) || {};
+    m[name] = val;
+    localStorage.setItem(SORT_PREF_KEY, JSON.stringify(m));
+  } catch { /* not remembered; fine */ }
+}
+
 // Book wishlist (combined: books, movies, TV — lightweight scratch-pad)
 let bookWishlist = JSON.parse(localStorage.getItem('bookWishlist') || '[]')
   .map(normalizeWishlistItem);
 let wishlistEditingId = null;
 let wishlistFilters = { type: newFacet() };
-let wishlistSort = 'title-asc';
+let wishlistSort = readSortPref('wishlist', ['title-asc', 'title-desc', 'added-desc', 'added-asc'], 'title-asc');
 let wishlistSearch = '';
 let wishlistSearchTimer = null;
 
@@ -43,7 +58,7 @@ let mediaLibrary = JSON.parse(localStorage.getItem('mediaLibrary') || '[]')
 let mediaEditingId = null;
 let mediaRating = 0;
 let mediaFilters = { type: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let mediaSort = 'added-desc';
+let mediaSort = readSortPref('media', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc'], 'added-desc');
 let mediaSearch = '';
 let mediaSearchTimer = null;
 
@@ -53,7 +68,7 @@ let videoGames = JSON.parse(localStorage.getItem('videoGames') || '[]')
 let gameEditingId = null;
 let gameRating = 0;
 let gameFilters = { platform: newFacet(), store: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let gameSort = 'added-desc';
+let gameSort = readSortPref('games', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc'], 'added-desc');
 let gameSearch = '';
 let gameSearchTimer = null;
 

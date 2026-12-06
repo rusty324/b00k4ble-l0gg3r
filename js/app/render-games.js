@@ -363,6 +363,7 @@ document.addEventListener('keydown', e => {
 
 function setGameSort(val) {
   gameSort = val;
+  saveSortPref('games', val);
   renderGames();
 }
 
