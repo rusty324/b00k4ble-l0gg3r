@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 scan_library.py — Generate my-library.json from Calibre and/or Audiobookshelf.
 
 Usage examples:
@@ -24,6 +24,14 @@ Usage examples:
         --merge existing-my-library.json \
         --output my-library.json
 
+    # Add "Where I own this" links to each book (open it in your own servers):
+    python scan_library.py --auto \
+        --abs-url http://192.168.1.20:13378 \
+        --calibre-url http://192.168.1.20:8083
+    # An ebook that lives only in Audiobookshelf is only visible through its
+    # API (the metadata folder does not say what files an item has):
+    ABS_TOKEN=<API token> python scan_library.py --abs-url http://… --auto
+
 Dependencies:
     - sqlite3   (stdlib, for Calibre)
     - mutagen   (optional, pip install mutagen — for audio file tag reading)
@@ -43,6 +51,8 @@ import re
 import sqlite3
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 AUDIO_EXTS = {'.mp3', '.m4b', '.m4a', '.flac', '.ogg', '.opus', '.aac', '.wma'}
@@ -68,9 +78,31 @@ def clean_author(author):
     return re.sub(r'[;,\s]+$', '', str(author)).strip()
 
 
+# ─── Links to the servers ───────────────────────────────────────────────────
+
+def server_link(base, path):
+    """base + path as one http(s) URL, or None when there is no usable base."""
+    base = (base or '').strip().rstrip('/')
+    if not re.match(r'^https?://[^/\s]+', base, re.I):
+        return None
+    return f"{base}/{path.lstrip('/')}"
+
+
+def abs_link(abs_url, item_id):
+    """Audiobookshelf's page for one library item (ids always start li_)."""
+    if not str(item_id).startswith('li_'):
+        return None
+    return server_link(abs_url, f'item/{item_id}')
+
+
+def calibre_link(calibre_url, book_id):
+    """Calibre-Web's page for one book."""
+    return server_link(calibre_url, f'book/{book_id}')
+
+
 # ─── Calibre ────────────────────────────────────────────────────────────────
 
-def read_calibre(calibre_path):
+def read_calibre(calibre_path, calibre_url=None):
     """
     Read all books from Calibre's metadata.db SQLite database.
     Retrieves title, author(s), series, and rating.
@@ -137,6 +169,7 @@ def read_calibre(calibre_path):
                 'status':      'want',
                 'notes':       '',
                 'rating':      rating,
+                'links':       [l for l in [calibre_link(calibre_url, row['id'])] if l],
             })
 
         conn.close()
@@ -152,7 +185,7 @@ def read_calibre(calibre_path):
 
 # ─── Audiobookshelf metadata dir ────────────────────────────────────────────
 
-def read_abs_metadata(metadata_path):
+def read_abs_metadata(metadata_path, abs_url=None):
     """
     Read Audiobookshelf item metadata from its config/metadata/items/ directory.
     ABS writes a metadata.json per library item there.
@@ -224,12 +257,73 @@ def read_abs_metadata(metadata_path):
                 'status':  'want',
                 'notes':   '',
                 'rating':  0,
+                # ABS names each item's folder after its library item id.
+                'links':   [l for l in [abs_link(abs_url, mf.parent.name)] if l],
             })
 
         except Exception as e:
             print(f"[abs-meta] Skipping {mf}: {e}", file=sys.stderr)
 
     print(f"[abs-meta] {len(books)} audiobooks", file=sys.stderr)
+    return books
+
+
+# ─── Audiobookshelf API ─────────────────────────────────────────────────────
+
+def _get_json(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def abs_item_to_book(item, abs_url):
+    """
+    One ABS library item (the list endpoint's minified form) as a book.
+    Unlike the metadata folder, the API says what the item holds, so an ebook
+    kept only in Audiobookshelf comes out as 'ebook' and one with both an audio
+    and an epub as both.
+    """
+    media = item.get('media') or {}
+    meta  = media.get('metadata') or {}
+    title = (meta.get('title') or '').strip()
+    if not title:
+        return None
+    has_audio = any((media.get(k) or 0) > 0 for k in ('numAudioFiles', 'numTracks', 'duration'))
+    has_ebook = bool(media.get('ebookFormat') or media.get('ebookFile'))
+    formats = [f for f, on in (('audio', has_audio), ('ebook', has_ebook)) if on] or ['audio']
+    return {
+        '_source':  'abs_metadata',
+        'title':    title,
+        'author':   clean_author(meta.get('authorName') or ''),
+        'narrator': (meta.get('narratorName') or '').strip() if has_audio else '',
+        'series':   (meta.get('seriesName') or '').strip(),
+        'formats':  formats,
+        'status':   'want',
+        'notes':    '',
+        'rating':   0,
+        'links':    [l for l in [abs_link(abs_url, item.get('id', ''))] if l],
+    }
+
+
+def read_abs_api(abs_url, token):
+    """Every book in every book library on an Audiobookshelf server."""
+    base = abs_url.rstrip('/')
+    headers = {'Authorization': f'Bearer {token}'}
+    books = []
+    try:
+        libraries = _get_json(f'{base}/api/libraries', headers).get('libraries', [])
+        for lib in libraries:
+            if lib.get('mediaType') != 'book':
+                continue
+            data = _get_json(f"{base}/api/libraries/{lib['id']}/items?limit=0&minified=1", headers)
+            for item in data.get('results', []):
+                b = abs_item_to_book(item, abs_url)
+                if b:
+                    books.append(b)
+    except (urllib.error.URLError, ValueError, OSError) as e:
+        print(f"[abs-api] FAILED: {e}", file=sys.stderr)
+        return None
+    print(f"[abs-api] {len(books)} items", file=sys.stderr)
     return books
 
 
@@ -419,9 +513,12 @@ def merge_sources(all_books):
     - Formats accumulate across sources
     """
     merged = {}  # normalize_key → book dict
+    links  = {}  # normalize_key → every link any source gave it
 
     for book in all_books:
         key = normalize_key(book['title'], book['author'])
+        links.setdefault(key, [])
+        links[key].extend(l for l in book.get('links', []) if l not in links[key])
         if key not in merged:
             merged[key] = dict(book)
         else:
@@ -450,7 +547,7 @@ def merge_sources(all_books):
     result = []
     base_id = int(time.time() * 1000) - len(merged) * 1000
     n = len(merged)
-    for i, book in enumerate(merged.values()):
+    for i, (key, book) in enumerate(merged.items()):
         result.append({
             'id':      base_id + (n - 1 - i),
             'title':   book['title'],
@@ -461,9 +558,21 @@ def merge_sources(all_books):
             'status':  book.get('status', 'want'),
             'notes':   book.get('notes', ''),
             'rating':  book.get('rating', 0),
+            **({'links': links[key]} if links[key] else {}),
         })
 
     return result
+
+
+def union_links(*lists):
+    """Links in order, each once. An entry may be a URL or {"url": …}."""
+    out = []
+    for lst in lists:
+        for l in lst or []:
+            url = l.get('url') if isinstance(l, dict) else l
+            if isinstance(url, str) and url and url not in out:
+                out.append(url)
+    return out
 
 
 def merge_with_existing(scanned, existing_path):
@@ -508,6 +617,11 @@ def merge_with_existing(scanned, existing_path):
             # A narrator typed in the app wins over the one the scan found.
             if ex.get('narrator'):
                 book['narrator'] = ex['narrator']
+            # Links typed in the app (Audible, Kindle…) stay; the servers' own
+            # links from this scan are added after them.
+            book['links'] = union_links(ex.get('links'), book.get('links'))
+            if not book['links']:
+                del book['links']
             # Merge formats — keep anything from existing (e.g. 'physical')
             for fmt in ex.get('formats', []):
                 if fmt not in book['formats']:
@@ -549,6 +663,12 @@ def main():
     parser.add_argument('--calibre',        metavar='PATH', help='Calibre library root (contains metadata.db)')
     parser.add_argument('--abs-metadata',   metavar='PATH', help='ABS config/metadata dir (best for ABS)')
     parser.add_argument('--audiobookshelf', metavar='PATH', help='ABS media folder - fallback audio scan')
+    parser.add_argument('--abs-url',        metavar='URL',  help='Audiobookshelf address, e.g. http://192.168.1.20:13378 — adds a link to each item. '
+                                                                 'With a token (--abs-token or $ABS_TOKEN) the scan reads the API instead of the metadata folder, '
+                                                                 'which is the only way to see ebooks kept in Audiobookshelf')
+    parser.add_argument('--abs-token',      metavar='TOKEN', default=os.environ.get('ABS_TOKEN'),
+                        help='Audiobookshelf API token (or set $ABS_TOKEN, which keeps it out of your shell history)')
+    parser.add_argument('--calibre-url',    metavar='URL',  help='Calibre-Web address, e.g. http://192.168.1.20:8083 — adds a link to each Calibre book')
     parser.add_argument('--merge',          metavar='PATH', help='Existing my-library.json to merge with')
     parser.add_argument('--output',         metavar='PATH', default='my-library.json', help='Output path (default: my-library.json)')
     args = parser.parse_args()
@@ -569,16 +689,24 @@ def main():
         if not any([args.calibre, args.abs_metadata, args.audiobookshelf]):
             return
 
-    if not any([args.calibre, args.abs_metadata, args.audiobookshelf]):
-        parser.error('Provide at least one of: --auto, --calibre, --abs-metadata, --audiobookshelf')
+    abs_api = bool(args.abs_url and args.abs_token)
+    if not any([args.calibre, args.abs_metadata, args.audiobookshelf, abs_api]):
+        parser.error('Provide at least one of: --auto, --calibre, --abs-metadata, --audiobookshelf, --abs-url with a token')
 
     all_books = []
 
     if args.calibre:
-        all_books.extend(read_calibre(args.calibre))
+        all_books.extend(read_calibre(args.calibre, args.calibre_url))
 
-    if args.abs_metadata:
-        all_books.extend(read_abs_metadata(args.abs_metadata))
+    abs_books = None
+    if args.abs_url and args.abs_token:
+        abs_books = read_abs_api(args.abs_url, args.abs_token)
+        if abs_books is None and not args.abs_metadata:
+            parser.error('Could not read the Audiobookshelf API (see above)')
+    if abs_books is not None:
+        all_books.extend(abs_books)
+    elif args.abs_metadata:
+        all_books.extend(read_abs_metadata(args.abs_metadata, args.abs_url))
     elif args.audiobookshelf:
         all_books.extend(scan_audio_folder(args.audiobookshelf))
 

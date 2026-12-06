@@ -13,6 +13,12 @@ and can sync between devices through a private GitHub repository.
 - **Covers:** found automatically, linked, or uploaded.
 - **Import / export** as JSON. `scan_library.py` builds an import file from a
   Calibre library and/or an Audiobookshelf metadata folder.
+- **Links to your own servers:** with `--abs-url` / `--calibre-url`,
+  `scan_library.py` adds a "Where I own this" link to each book in
+  Audiobookshelf or Calibre-Web (give `--abs-url` a token, `$ABS_TOKEN`, to read
+  the API, which also finds ebooks kept in Audiobookshelf).
+  `scan_jellyfin.py` does the same for films and TV from a Movies & TV export.
+  Run either with `--help` for the details.
 
 ## Where the data lives
 
