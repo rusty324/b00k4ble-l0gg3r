@@ -18,9 +18,10 @@ const KSHARE = `https://read.amazon.com/kp/kshare?asin=${ASIN}&id=abcDEF123`;
   await ctx.route('**/api.github.com/**', r => r.abort()); await ctx.route(/covers\.openlibrary/, r => r.abort());
   const calls = { ol: [], aud: [] };
   let olDocs = [{ key: '/works/OL1W', title: 'Project Hail Mary', author_name: ['Andy Weir'], first_publish_year: 2021, isbn: ['9780593135204'] }];
+  let olByTitle = [];   // what a title search (not an id_amazon one) returns
   let audHit = true;
   const cors = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
-  await ctx.route(/openlibrary\.org\/search\.json/, r => { calls.ol.push(decodeURIComponent(r.request().url())); r.fulfill({ status: 200, headers: cors, body: J({ docs: olDocs }) }); });
+  await ctx.route(/openlibrary\.org\/search\.json/, r => { calls.ol.push(decodeURIComponent(r.request().url())); const u = decodeURIComponent(r.request().url()); r.fulfill({ status: 200, headers: cors, body: J({ docs: /id_amazon/.test(u) ? olDocs : olByTitle }) }); });
   await ctx.route(/openlibrary\.org\/works/, r => r.fulfill({ status: 200, headers: cors, body: J({ subjects: ['Science fiction'] }) }));
   await ctx.route(/api\.audnex\.us/, r => { calls.aud.push(r.request().url());
     if (!audHit) return r.fulfill({ status: 404, headers: cors, body: '{}' });
@@ -64,6 +65,46 @@ const KSHARE = `https://read.amazon.com/kp/kshare?asin=${ASIN}&id=abcDEF123`;
     /Kindle/.test(await page.textContent('#f-links-pills')));
   check('…and the genre follows from the work', await page.evaluate(() => (_genrePills['f-genre'] || []).length > 0));
   await page.evaluate(() => closeModal());
+
+  // ── 2b. The Kindle app's own share text ────────────────────────────
+  const SHARE = 'I think you might like this book: How to Defeat a Demon King in Ten Easy Steps (Error: Hero Not Found Book 1) by Andrew Rowe https://www.amazon.com/dp/B0F2JFR6JF?ref_=quick_view_ref_tag';
+  const parsed = await page.evaluate(SHARE => ({
+    real: parseShareText(SHARE),
+    by: parseShareText('I think you might like this book: Led by Fire (Wild, Book 2) by Jo Smith https://www.amazon.com/dp/B0ABCDEFGH'),
+    plain: parseShareText('I think you might like this book: Dune by Frank Herbert https://www.amazon.com/dp/B000ABCDEF'),
+    two: parseShareText('Check out: Good Omens by Terry Pratchett and Neil Gaiman https://www.amazon.com/dp/B000ABCDEF'),
+    paren: parseShareText('I think you might like this book: Dune (Unabridged) by Frank Herbert https://www.amazon.com/dp/B000ABCDEF'),
+    bare: parseShareText('https://www.amazon.com/dp/B08GB58KD5'),
+  }), SHARE);
+  check('the real Kindle share text gives title, series with its number, and author',
+    J(parsed.real) === J({ title: 'How to Defeat a Demon King in Ten Easy Steps', author: 'Andrew Rowe', series: 'Error: Hero Not Found #1' }), J(parsed.real));
+  check('a title with "by" in it, and a "Name, Book N" series', J(parsed.by) === J({ title: 'Led by Fire', author: 'Jo Smith', series: 'Wild #2' }), J(parsed.by));
+  check('no series is fine; a parenthesis that is not a series stays in the title; two authors are joined',
+    parsed.plain.series === '' && parsed.paren.title === 'Dune (Unabridged)' && parsed.two.author === 'Terry Pratchett, Neil Gaiman', J([parsed.plain, parsed.paren, parsed.two]));
+  check('a bare link has no share text', parsed.bare === null);
+
+  olDocs = []; olByTitle = [{ key: '/works/OL2W', title: 'How to Defeat a Demon King in Ten Easy Steps', author_name: ['Andrew Rowe'], first_publish_year: 2025, cover_i: 12345 }];
+  calls.ol.length = 0; calls.aud.length = 0;
+  await page.click('#addBtn'); await page.waitForSelector('#modal.open');
+  await lookup(SHARE);
+  check('the share text is the result: title, author, series — with no Audible request', /How to Defeat a Demon King/.test(await page.textContent('#ol-ac')) &&
+    /Andrew Rowe/.test(await page.textContent('#ol-ac')) && /Error: Hero Not Found #1/.test(await page.textContent('#ol-ac')) && calls.aud.length === 0, await page.textContent('#ol-ac'));
+  await page.evaluate(() => olPick(0)); await page.waitForTimeout(300);
+  const sh = await page.evaluate(() => ({ t: document.getElementById('f-title').value, a: document.getElementById('f-author').value,
+    s: document.getElementById('f-series').value, n: document.getElementById('f-seriesIndex').value, cover: document.getElementById('f-coverUrl').value,
+    copies: bookCopiesForSave(), links: [..._linkPills.f] }));
+  check('picking it fills the form from the text', sh.t === 'How to Defeat a Demon King in Ten Easy Steps' && sh.a === 'Andrew Rowe' && sh.s === 'Error: Hero Not Found' && sh.n === '1', J(sh));
+  check('…the ASIN lands on an e-book copy, with the Kindle link', sh.copies.some(c => c.format === 'ebook' && c.asin === 'B0F2JFR6JF') && J(sh.links) === J(['https://read.amazon.com/?asin=B0F2JFR6JF']), J(sh));
+  check('…and the cover comes from a title match when there is one', /12345/.test(sh.cover), sh.cover);
+  check('…saying it came from the share', /your Kindle share/.test(await page.textContent('#olHint')));
+  await page.evaluate(() => closeModal());
+  olByTitle = [{ key: '/works/OL9W', title: 'A Completely Different Book', author_name: ['Someone Else'], cover_i: 999 }];
+  await page.click('#addBtn'); await page.waitForSelector('#modal.open');
+  await lookup(SHARE); await page.evaluate(() => olPick(0)); await page.waitForTimeout(300);
+  check('a title match that is a different book is ignored: no cover, but the text still fills the form',
+    await page.inputValue('#f-coverUrl') === '' && await page.inputValue('#f-title') === 'How to Defeat a Demon King in Ten Easy Steps');
+  await page.evaluate(() => closeModal());
+  olByTitle = [];
 
   // ── 3. A Kindle link nothing knows: the ASIN and link are still filed ──
   olDocs = [];
