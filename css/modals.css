@@ -583,6 +583,10 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .story-list li { margin: 0.15rem 0; }
 .story-meta { color: var(--text-muted); font-size: 13px; }
 .story-series-tag { font-style: italic; }
+.story-flags { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.story-read { margin-left: 0.4rem; padding: 0 0.55rem; min-height: 0; line-height: 1.7; font: inherit; font-size: 12px; border: 1px solid var(--border);
+  border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; }
+.story-read.on { color: var(--text); border-color: var(--amber-600); }
 
 /* Touch and hold on a card or row starts selecting (js/app/bulk-edit.js):
    no iOS callout or text selection while the finger is down on it. */

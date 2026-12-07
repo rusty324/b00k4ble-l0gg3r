@@ -445,7 +445,10 @@ const seriesSpellingsOf = (kind, field = 'series', excludeId = null) =>
 // when it is the story's own to say (an anthology of many hands); the
 // series is a "Name #N" string like a book's, so a story can sit at its
 // point in a series ("Cosmere #3.5") or in several different ones across
-// the anthology. A story is not a volume: it never fills a series's gaps.
+// the anthology. A story is not a volume — it never fills a series's gaps —
+// unless it is marked `book: true`: a whole novel that came in a box set or
+// omnibus, which counts as owned in its series. `read: true` marks a story
+// finished, since the anthology's own status can only say so for the whole.
 function normalizeStories(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
@@ -458,11 +461,28 @@ function normalizeStories(raw) {
     const author = seriesText(s.author), series = seriesText(s.series);
     if (author) story.author = author;
     if (series) story.series = series;
+    if (s.book === true) story.book = true;
+    if (s.read === true) story.read = true;
     out.push(story);
   }
   return out;
 }
 const storyKey = st => [st.title, st.author, st.series].map(x => textKey(x || '')).join('|');
+// A book already in the library inside an anthology, omnibus or box set:
+// { book, story } for the first story that is `draft` (same title, and an
+// author that agrees — the story's own, or else the anthology's). The add form
+// warns on it. Not part of sameRecord: Find duplicates would offer to merge a
+// box set with the standalone copy of one of its books.
+function findInAnthology(draft, excludeId = null) {
+  const tk = dupTitleKey(draft.title);
+  if (!tk) return null;
+  for (const b of books) {
+    if (b.id === excludeId) continue;
+    const story = (b.stories || []).find(st => dupTitleKey(st.title) === tk && namesAgree(draft.author, st.author || b.author));
+    if (story) return { book: b, story };
+  }
+  return null;
+}
 // Every story in the library that sits in a series, newest records last:
 // [{ book, story, number }] for a series key, in series order.
 function storiesOfSeries(key) {
@@ -915,8 +935,9 @@ function normalizeBook(b) {
   if (stories.length) book.stories = stories; else delete book.stories;
   for (const k of ['formats', 'format', 'isbn', 'asin', 'narrator']) delete book[k];
   delete book.tags;   // the spread carried the old name in; only `genre` is stored
-  // Only a book in a series can carry its series's ignored gaps.
-  const ignoredGaps = series ? normalizeIgnoredGaps(b.ignoredGaps) : [];
+  // Only a book in a series can carry its series's ignored gaps — its own
+  // series, or one a story of it that is a whole book sits in.
+  const ignoredGaps = series || stories.some(st => st.book && st.series) ? normalizeIgnoredGaps(b.ignoredGaps) : [];
   if (ignoredGaps.length) book.ignoredGaps = ignoredGaps; else delete book.ignoredGaps;
   return book;
 }

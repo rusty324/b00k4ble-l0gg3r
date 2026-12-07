@@ -4,7 +4,8 @@
 //                of The Expanse and #2 is missing. Counted from #1, so owning
 //                only #3 lists #1 and #2. Half-numbers (#1.5 novellas) are
 //                owned extras, never gaps. A bundle ("#1-3") owns every
-//                number it holds. Gaps the user chose to Ignore are left
+//                number it holds, and so does an omnibus's story marked as a
+//                whole book (`book`, see normalizeStories). Gaps the user chose to Ignore are left
 //                out (kept on the series's books — see normalizeIgnoredGaps)
 //                until "Reset ignored".
 //   Movies & TV  a show with some seasons ticked but not all of them: up to
@@ -23,8 +24,11 @@
 function seriesStatus() {
   const bySeries = new Map();
   const spelling = seriesSpellings();
-  for (const b of books) {
-    const { name, number } = splitSeries(b.series);
+  // Each book's own series, and the series of each story in it that is a
+  // whole book — [book, "Name #N"] pairs.
+  const owned = books.flatMap(b => [[b, b.series], ...(b.stories || []).filter(st => st.book && st.series).map(st => [b, st.series])]);
+  for (const [b, series] of owned) {
+    const { name, number } = splitSeries(series);
     const nums = seriesNumbers(number).filter(n => Number.isInteger(n) && n >= 1 && n <= 500);
     if (!nums.length) continue;
     const key = seriesKey(name);
@@ -32,7 +36,7 @@ function seriesStatus() {
     const s = bySeries.get(key);
     nums.forEach(n => s.have.add(n));
     (b.ignoredGaps || []).forEach(n => s.ignored.add(n));
-    s.books.push(b);
+    if (!s.books.includes(b)) s.books.push(b);
   }
   const out = [];
   for (const s of bySeries.values()) {

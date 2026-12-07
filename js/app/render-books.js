@@ -231,7 +231,7 @@ function render() {
         <div class="book-title">${esc(b.title)}</div>
         ${b.author ? `<div class="book-author">${esc(b.author)}</div>` : ''}
         ${b.series ? `<div class="book-series">📖 ${esc(seriesLine(b))}</div>` : ''}
-        ${(b.stories || []).length ? `<div class="book-series">📚 Anthology · ${b.stories.length} stor${b.stories.length === 1 ? 'y' : 'ies'}</div>` : ''}
+        ${(b.stories || []).length ? `<div class="book-series">📚 ${esc(storiesLine(b))}</div>` : ''}
         <div class="book-meta">
           ${fmtBadges}
           <span class="badge ${statusClass('books', b.status)}">${esc(statusText(b))}</span>
