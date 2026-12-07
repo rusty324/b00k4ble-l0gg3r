@@ -202,8 +202,12 @@ the PUT body.
   a delete on one device can be resurrected by another device's stale copy.
   Accepted trade-off for a single-user tool; use a tombstone field if it
   matters.
-- **Large files** — the Contents API only returns file content below ~1 MB.
-  Shard by month or by key before a collection approaches that; there is no
-  automatic splitting.
+- **Large files** — the Contents API inlines file content only below ~1 MB.
+  `getFile`/`getBytes` fall back to a raw read (`Accept:
+  application/vnd.github.raw+json`, up to 100 MB) when `content` is empty, and
+  keep the sha from the metadata response for the next PUT. A file that claims
+  a size but reads back empty throws rather than parsing as an empty list.
+  Writes are also capped at 100 MB, but the whole collection is one request
+  and one localStorage entry, so shard long before that.
 - **GitHub keeps history** — deleting data in the app does not remove it from
   earlier commits. Only deleting the data repo really erases it.
