@@ -9,6 +9,11 @@
 //   Next in series     only books that continue a series already started.
 //   Waiting longest    oldest added first.   Recently added   newest first.
 //
+// A box set or omnibus is read as its books: each story marked a whole book
+// (see normalizeStories) stands in for the omnibus, with its own place in its
+// series, its own read mark and the omnibus's genre and formats. An omnibus
+// with no whole-book stories is one book, as any other.
+//
 // A format filter narrows any of them to physical, e-book or audiobook. The
 // chosen order and format are remembered on this device only.
 
@@ -30,7 +35,26 @@ const _next = (() => {
   };
 })();
 
-const unreadBooks = () => books.filter(b => b.status === 'want');
+// The books to read, as separate volumes: [book] — a record as it is, or for
+// an omnibus with whole-book stories, one stand-in per such story (the
+// omnibus's id, so it opens the omnibus). Built afresh on each call; callers
+// compare volumes by identity, so one list is used throughout a ranking.
+function volumes() {
+  const out = [];
+  for (const b of books) {
+    const whole = (b.stories || []).filter(st => st.book);
+    if (!whole.length) { out.push(b); continue; }
+    for (const st of whole) {
+      const done = st.read || b.status === 'read';
+      out.push({ id: b.id, title: st.title, author: st.author || b.author, series: st.series || '', genre: b.genre || [], copies: b.copies,
+        rating: b.status === 'read' ? b.rating : 0, finished: b.status === 'read' ? b.finished : '',
+        status: done ? 'read' : b.status === 'reading' ? 'want' : b.status, _in: b });
+    }
+  }
+  return out;
+}
+
+const unreadBooks = (vols = volumes()) => vols.filter(b => b.status === 'want');
 
 // "Mar 2024", from an id that is a timestamp; '' for one that is not.
 const addedMonth = id => {
@@ -42,8 +66,8 @@ const addedMonth = id => {
 // Up to 12 Read books, most recent first: by finished month where there is
 // one, then by when they were added. Each weighs less the further back it
 // is, and its rating scales it (5★ counts for more than 1★; unrated is 3★).
-function recentReads() {
-  return books.filter(b => b.status === 'read')
+function recentReads(vols) {
+  return vols.filter(b => b.status === 'read')
     .sort((a, b) => (b.finished || '').localeCompare(a.finished || '') || b.id - a.id)
     .slice(0, 12)
     .map((b, i) => ({ b, w: Math.pow(0.85, i) * ((b.rating || 3) / 3) }));
@@ -51,9 +75,9 @@ function recentReads() {
 
 // ─── series ───────────────────────────────────────────────────────────
 // For each series (by seriesKey), the numbers read and every owned book.
-function seriesIndex() {
+function seriesIndex(vols) {
   const idx = new Map();
-  for (const b of books) {
+  for (const b of vols) {
     const { name, number } = splitSeries(b.series);
     const nums = seriesNumbers(number);
     if (!name || !nums.length) continue;
@@ -108,8 +132,9 @@ function seriesReason(n) {
 // ─── ranking ──────────────────────────────────────────────────────────
 // -> [{ b, reason }] for the sheet's current order and format.
 function nextReads(sort = _next.sort, format = _next.format) {
-  const pool = unreadBooks().filter(b => format === 'all' || formatsOf(b).includes(format));
-  const idx = seriesIndex();
+  const vols = volumes();
+  const pool = unreadBooks(vols).filter(b => format === 'all' || formatsOf(b).includes(format));
+  const idx = seriesIndex(vols);
   const spellings = seriesSpellings();
   const added = b => { const m = addedMonth(b.id); return m ? `Added ${m}` : 'Added before dates were kept'; };
 
@@ -124,7 +149,7 @@ function nextReads(sort = _next.sort, format = _next.format) {
   }
 
   // For you.
-  const recent = recentReads();
+  const recent = recentReads(vols);
   const scored = pool.map(b => {
     const n = nextInSeries(b, idx, spellings);
     // Every match adds to the score; the reason given is the most telling
@@ -165,13 +190,14 @@ function nextReadsButton() {
 }
 
 function nextRow({ b, reason }) {
+  const inSet = b._in ? ` · in ${esc(b._in.title)}` : '';
   const cover = b.coverUrl || (_coverCache[b.id] && !['none', 'pending'].includes(_coverCache[b.id]) ? _coverCache[b.id] : '');
   return `<button type="button" class="next-item" onclick="openDetail('books', ${b.id})">
       ${cover ? `<img class="next-thumb" src="${esc(cover)}" alt="" loading="lazy">`
               : `<span class="next-thumb next-thumb-none" aria-hidden="true">${esc((b.title || '?')[0].toUpperCase())}</span>`}
       <span class="next-text">
         <span class="missing-name">${esc(b.title)}</span>
-        ${b.author ? `<span class="next-author">${esc(b.author)}${b.series ? ` · ${esc(b.series)}` : ''}</span>` : ''}
+        ${b.author ? `<span class="next-author">${esc(b.author)}${b.series ? ` · ${esc(b.series)}` : ''}${inSet}</span>` : ''}
         <span class="next-reason">${esc(reason)}</span>
       </span>
       <span class="next-formats" aria-hidden="true">${formatsOf(b).map(f => f in ICON_SETS.books.items ? ico('books', f) : '').join('')}</span>
@@ -191,7 +217,7 @@ function paintNextReads() {
     series: 'No unread book continues a series you have started.',
     foryou: 'No unread books in this format.',
   }[_next.sort] || 'No unread books in this format.';
-  const noRecent = _next.sort === 'foryou' && !books.some(b => b.status === 'read');
+  const noRecent = _next.sort === 'foryou' && !volumes().some(b => b.status === 'read');
   body.innerHTML = `
     <div class="modal-title" id="nextTitle">What to read next</div>
     <p class="dupes-intro">From your ${total} unread book${total === 1 ? '' : 's'}${noRecent
