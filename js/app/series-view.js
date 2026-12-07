@@ -255,6 +255,10 @@ function openSeriesSheet(key) {
   const byNumber = new Map();
   e.members.forEach(b => seriesNumbers(splitSeries(b.series).number).forEach(n => { if (!byNumber.has(n)) byNumber.set(n, b); }));
   const ignored = new Set(e.ignored);
+  // Numbers held by a whole book inside an omnibus or box set.
+  const inSet = new Map();
+  storiesOfSeries(e.key).filter(h => h.story.book).forEach(h =>
+    seriesNumbers(h.number).forEach(n => { if (!inSet.has(n)) inSet.set(n, h); }));
   // Every number from #1 to the highest owned, plus whatever else the series
   // holds (#0, #3.5, unnumbered), in order.
   const rows = [];
@@ -262,6 +266,7 @@ function openSeriesSheet(key) {
   for (let n = 1; n <= e.max; n++) {
     const b = byNumber.get(n);
     if (b) { if (!seen.has(b.id)) { rows.push({ at: n, b }); seen.add(b.id); } }
+    else if (inSet.has(n)) rows.push({ at: n, hit: inSet.get(n) });
     else rows.push({ at: n, gap: n, ignored: ignored.has(n) });
   }
   e.members.filter(b => !seen.has(b.id)).forEach(b => rows.push({ at: firstNumber(b), b }));
@@ -284,7 +289,12 @@ function openSeriesSheet(key) {
       <div class="series-strip-ends"><span>#1</span><span class="series-gaps">${esc(gapText(e) || 'No gaps')}</span><span>#${e.max}</span></div>` : ''}
     <button type="button" class="btn series-sheet-select" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
     <div class="series-sheet-list">
-      ${rows.map(r => r.b
+      ${rows.map(r => r.hit
+        ? `<button type="button" class="vol-row" data-detail="books:${r.hit.book.id}">
+             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.hit.story.title)}"></span>
+             <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${esc(r.hit.number)}</span> ${esc(r.hit.story.title)}</span>
+             <span class="vol-row-sub">In ${esc(r.hit.book.title)}${r.hit.story.read ? ' · Read' : ''}</span></span></button>`
+        : r.b
         ? `<button type="button" class="vol-row" data-detail="books:${r.b.id}">
              <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.b.title)}"></span>
              <span class="vol-row-text"><span class="vol-row-title">${splitSeries(r.b.series).number ? `<span class="vol-row-n">#${esc(splitSeries(r.b.series).number)}</span> ` : ''}${esc(r.b.title)}</span>

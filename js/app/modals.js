@@ -582,7 +582,11 @@ function paintDup(kind) {
   const f = DUP_FORMS[kind];
   const box = document.getElementById(f.note);
   if (!box) return null;
-  const dup = f.adding() ? findDuplicate(kind, f.draft()) : null;
+  const draft = f.adding() ? f.draft() : null;
+  let dup = draft ? findDuplicate(kind, draft) : null;
+  // A book can also be in the library inside a box set or anthology.
+  const inSet = !dup && kind === 'books' && draft ? findInAnthology(draft) : null;
+  if (inSet) dup = inSet.book;
   if (!dup) {
     box.classList.remove('armed');
     _dupAck[kind] = undefined;          // a changed draft has to be confirmed afresh
@@ -608,7 +612,9 @@ function paintDup(kind) {
   const armed = _dupAck[kind] === dup.id;
   box.hidden = false;
   box.classList.toggle('armed', armed);
-  box.innerHTML = `<div><strong>Already in your library:</strong> ${esc(f.describe(dup))}${esc(when)}.</div>
+  box.innerHTML = `<div><strong>Already in your library:</strong> ${inSet
+      ? `${esc(`“${inSet.story.title}”`)} is in ${esc(f.describe(dup))}`
+      : esc(f.describe(dup))}${esc(when)}.</div>
     ${f.extra ? `<div class="dup-extra">${esc(f.extra)}</div>` : ''}
     ${armed ? '<div class="dup-armed">Tap Save again to add another copy anyway.</div>' : ''}
     <button type="button" class="btn btn-sm" onclick="openDuplicate('${kind}', ${dup.id})">Open it</button>

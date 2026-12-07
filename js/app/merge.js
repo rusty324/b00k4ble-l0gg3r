@@ -83,9 +83,15 @@ function mergeRecords(kind, target, sources, opts = {}) {
   }
   [target, ...sources].forEach(r => notDup.delete(r.id));
   if (kind === 'books') {
-    // An anthology's contents: every story once, in the order met.
-    const seen = new Set();
-    out.stories = [target, ...sources].flatMap(r => r.stories || []).filter(st => !seen.has(storyKey(st)) && seen.add(storyKey(st)));
+    // An anthology's contents: every story once, in the order met — read or a
+    // whole book if any copy of it said so.
+    const seen = new Map();
+    for (const st of [target, ...sources].flatMap(r => r.stories || [])) {
+      const k = storyKey(st), prev = seen.get(k);
+      if (!prev) seen.set(k, { ...st });
+      else { if (st.read) prev.read = true; if (st.book) prev.book = true; }
+    }
+    out.stories = [...seen.values()];
   }
   out.copies = copies;
   out.notes = notes.join('\n\n');

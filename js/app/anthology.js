@@ -8,15 +8,15 @@
 // the readers that show stories elsewhere: the detail sheet, and the Series
 // view, which lists the stories of a series that live in anthologies.
 //
-// Rows: _stories = [{ title, author, name, number }], name/number being the
-// two halves of the story's series. A paste box takes a whole contents list.
+// Rows: _stories = [{ title, author, name, number, book, read }], name/number
+// being the two halves of the story's series, book/read its two ticks. A paste box takes a whole contents list.
 
 let _stories = [];
 
 function setStories(stories) {
   _stories = (stories || []).map(st => {
     const sp = splitSeries(st.series);
-    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number };
+    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read };
   });
   const box = document.getElementById('f-stories-paste');
   if (box) { box.value = ''; box.hidden = true; }
@@ -38,7 +38,7 @@ function storiesForSave() {
   const spell = storySeriesSpellings();
   return normalizeStories(_stories.map(st => {
     const name = spell.get(textKey(st.name)) || st.name.trim();
-    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()) };
+    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read };
   }));
 }
 
@@ -67,6 +67,11 @@ function renderStories() {
         <input type="text" class="plain series-num" data-field="number" autocomplete="off" maxlength="12" placeholder="#"
                value="${esc(st.number)}" oninput="setStoryField(${i}, 'number', this.value)" aria-label="Number of story ${i + 1} in its series">
       </div>
+      <div class="story-flags">
+        <button type="button" class="radio-btn${st.book ? ' active' : ''}" data-field="book" aria-pressed="${!!st.book}" onclick="toggleStoryFlag(${i}, 'book')"
+          title="A whole novel, not a short story: it counts as owned in its series">A whole book</button>
+        <button type="button" class="radio-btn${st.read ? ' active' : ''}" data-field="read" aria-pressed="${!!st.read}" onclick="toggleStoryFlag(${i}, 'read')">Read</button>
+      </div>
     </div>`).join('');
   fillDatalist('dl-story-series', [...storySeriesSpellings().values()]);
   fillDatalist('dl-story-authors', [...new Set([...books.flatMap(b => [b.author, ...(b.stories || []).map(st => st.author)]),
@@ -75,8 +80,15 @@ function renderStories() {
 
 function setStoryField(i, field, value) { if (_stories[i]) _stories[i][field] = value; }
 
+function toggleStoryFlag(i, field) {
+  if (!_stories[i]) return;
+  _stories[i][field] = !_stories[i][field];
+  renderStories();
+  document.querySelector(`#f-stories [data-story="${i}"] [data-field="${field}"]`)?.focus();
+}
+
 function addStory() {
-  _stories.push({ title: '', author: '', name: '', number: '' });
+  _stories.push({ title: '', author: '', name: '', number: '', book: false, read: false });
   renderStories();
   document.querySelector(`#f-stories [data-story="${_stories.length - 1}"] [data-field="title"]`)?.focus();
 }
@@ -98,7 +110,7 @@ function parseStoryLines(text) {
   return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(line => {
     const [title = '', author = '', series = ''] = line.split(/\s*[|\t]\s*/);
     const sp = splitSeries(series);
-    return { title: title.trim(), author: author.trim(), name: sp.name, number: sp.number };
+    return { title: title.trim(), author: author.trim(), name: sp.name, number: sp.number, book: false, read: false };
   }).filter(st => st.title);
 }
 
@@ -124,13 +136,38 @@ function addPastedStories() {
 // not the book's own) and the series with its place in it.
 function storiesHtml(b) {
   const own = textKey(b.author || '');
-  const items = (b.stories || []).map(st => {
+  const items = (b.stories || []).map((st, i) => {
     const bits = [];
     if (st.author && textKey(st.author) !== own) bits.push(esc(st.author));
     if (st.series) bits.push(`<span class="story-series-tag">${esc(st.series)}</span>`);
-    return `<li><span class="story-title">${esc(st.title)}</span>${bits.length ? ` <span class="story-meta">${bits.join(' · ')}</span>` : ''}</li>`;
+    if (st.book) bits.push('whole book');
+    return `<li><span class="story-title">${esc(st.title)}</span>${bits.length ? ` <span class="story-meta">${bits.join(' · ')}</span>` : ''}
+      <button type="button" class="story-read${st.read ? ' on' : ''}" role="switch" aria-checked="${st.read ? 'true' : 'false'}" aria-label="Read: ${esc(st.title)}"
+        onclick="toggleStoryRead(${b.id}, ${i})">${st.read ? '✓ Read' : 'Not read'}</button></li>`;
   });
   return items.length ? `<ol class="story-list">${items.join('')}</ol>` : '';
+}
+
+// Marks one story of a book read, or not, from its detail sheet — and keeps
+// the sheet open, repainted.
+function toggleStoryRead(id, i) {
+  const b = books.find(x => x.id === id);
+  if (!b || !(b.stories || [])[i]) return;
+  const stories = b.stories.map((st, j) => {
+    if (j !== i) return st;
+    const { read, ...rest } = st;
+    return read ? rest : { ...rest, read: true };
+  });
+  books = books.map(x => x.id === id ? normalizeBook({ ...x, stories }) : x);
+  save();
+  renderPage();
+  openDetail('books', id);
+}
+
+// "3 stories · 1 read" for a card.
+function storiesLine(b) {
+  const n = (b.stories || []).length, read = (b.stories || []).filter(st => st.read).length;
+  return `Anthology · ${n} stor${n === 1 ? 'y' : 'ies'}${read ? ` · ${read} read` : ''}`;
 }
 
 // "Also in": the anthologies with a story in this book's series, for a
@@ -151,7 +188,7 @@ function seriesStoriesHtml(key) {
     <div class="vol-chips">${hits.map(h => {
       const n = splitSeries(h.story.series).number;
       return `<button type="button" class="vol-chip vol-other" data-detail="books:${h.book.id}" title="in ${esc(h.book.title)}">
-        ${n ? `<strong>#${esc(n)}</strong>` : ''}${esc(h.story.title)} <span class="muted">· ${esc(h.book.title)}</span></button>`;
+        ${n ? `<strong>#${esc(n)}</strong>` : ''}${esc(h.story.title)}${h.story.read ? ' ✓' : ''} <span class="muted">· ${esc(h.book.title)}</span></button>`;
     }).join('')}</div>`;
 }
 
