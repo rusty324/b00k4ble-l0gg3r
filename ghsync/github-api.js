@@ -114,6 +114,30 @@ export function makeClient(repoCfgOrGetter, tokens) {
   };
   const base = () => `${API}/repos/${cfg().owner}/${cfg().repo}/contents`;
 
+  // Reads bypass the HTTP cache: a stale 200 would pair an old sha with old
+  // content, and the next PUT would then be checked against the wrong blob.
+  const READ = { cache: 'no-cache' };
+  const readMeta = async (path) => {
+    const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers(), ...READ });
+    await check(res, path);
+    return res.json();
+  };
+  // An empty file legitimately has empty content (size 0); anything else
+  // with no inline content is the over-1-MB case.
+  const hasInlineContent = (meta) => meta.encoding !== 'none' && (!!meta.content || !meta.size);
+  async function readRaw(path, meta) {
+    const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, {
+      headers: { ...headers(), Accept: 'application/vnd.github.raw+json' },
+      ...READ,
+    });
+    await check(res, path);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (meta.size > 0 && bytes.length === 0) {
+      throw new Error(`GitHub returned no content for ${path} (${meta.size} bytes expected)`);
+    }
+    return bytes;
+  }
+
   return {
     isConfigured() {
       try {
@@ -128,11 +152,19 @@ export function makeClient(repoCfgOrGetter, tokens) {
       return c?.owner && c?.repo ? { branch: 'main', ...c } : null;
     },
     // -> { content: string, sha } ; throws NotFoundError if absent
+    //
+    // The default media type inlines content only up to 1 MB. Past that the
+    // response is metadata with `content: ""` and `encoding: "none"` — which
+    // used to decode to an empty string and die in JSON.parse. The sha is
+    // still correct in that response, so it is kept, and the body is fetched
+    // again as raw (good to 100 MB). A file that claims a size but yields no
+    // bytes is an error, never an empty file: an empty read must not look
+    // like an empty library to the code that decides what to push.
     async getFile(path) {
-      const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers() });
-      await check(res, path);
-      const json = await res.json();
-      return { content: b64decode(json.content), sha: json.sha };
+      const meta = await readMeta(path);
+      if (hasInlineContent(meta)) return { content: b64decode(meta.content), sha: meta.sha };
+      const bytes = await readRaw(path, meta);
+      return { content: new TextDecoder().decode(bytes), sha: meta.sha };
     },
 
     // sha: pass null on create. -> new sha. Throws ConflictError on sha mismatch.
@@ -154,14 +186,14 @@ export function makeClient(repoCfgOrGetter, tokens) {
     },
 
     // Binary files (images). -> { bytes: Uint8Array, sha } ; throws NotFoundError.
-    // The Contents API inlines content as base64 up to 1 MB, plenty for a
-    // resized cover.
+    // Inlined as base64 up to 1 MB; larger files fall back to a raw read.
     async getBytes(path) {
-      const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers() });
-      await check(res, path);
-      const json = await res.json();
-      const bin = atob(String(json.content || '').replace(/\n/g, ''));
-      return { bytes: Uint8Array.from(bin, (c) => c.charCodeAt(0)), sha: json.sha };
+      const meta = await readMeta(path);
+      if (hasInlineContent(meta)) {
+        const bin = atob(String(meta.content).replace(/\n/g, ''));
+        return { bytes: Uint8Array.from(bin, (c) => c.charCodeAt(0)), sha: meta.sha };
+      }
+      return { bytes: await readRaw(path, meta), sha: meta.sha };
     },
 
     // sha: null on create. -> new sha.
@@ -179,7 +211,7 @@ export function makeClient(repoCfgOrGetter, tokens) {
 
     // -> [{ name, path, sha }] ; [] if the directory doesn't exist yet
     async listDir(path) {
-      const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers() });
+      const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers(), ...READ });
       if (res.status === 404) return [];
       await check(res, path);
       const json = await res.json();

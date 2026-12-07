@@ -320,8 +320,8 @@ export function createStore(opts) {
       // token — GitHub answers 404, not 403, for a private repo the token
       // cannot see. Retrying will not change that, so it is an error the user
       // has to act on, not a "pending" that looks like it will resolve.
-      // A remote file that will not parse (past the Contents API's 1 MB read
-      // limit, or damaged) surfaces here when a push has to merge with it —
+      // A remote file that will not parse (damaged; files past the Contents API's 1 MB
+      // inline limit are re-read raw by the client) surfaces here when a push has to merge with it —
       // the same unretryable failure refresh() reports, so the same status.
       if (e instanceof AuthError || e instanceof NotFoundError || e instanceof SyntaxError || e?.name === 'ShapeError') setStatus('error', e);
       else setStatus('pending', e); // network or transient: stays queued
@@ -479,9 +479,8 @@ export function createStore(opts) {
       if (!cache.getQueue().length) setStatus('ok');
     } catch (e) {
       if (e instanceof AuthError) setStatus('error', e);
-      // A file that arrives but will not parse is not a flaky network: past
-      // 1 MB the Contents API returns an empty body, and a hand-damaged file
-      // fails the same way. Retrying cannot fix either, so it is reported
+      // A file that arrives but will not parse is not a flaky network: a
+      // hand-damaged file fails like that. Retrying cannot fix either, so it is reported
       // rather than swallowed — otherwise sync just quietly stops working.
       else if (e instanceof SyntaxError) setStatus('error', e);
       // other failures (offline, a blip): keep whatever we had cached
