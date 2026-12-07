@@ -258,6 +258,7 @@ function openWishlistModal(id) {
   // Only when adding: focusing on edit raises the phone keyboard over the
   // form the user opened in order to read it.
   if (wishlistEditingId === null) document.getElementById('wl-title').focus();
+  resetDup('wishlist');
 }
 
 function closeWishlistModal() {
@@ -278,6 +279,7 @@ function saveWishlistItem() {
   const notes   = document.getElementById('wl-notes').value.trim();
   const links   = readLinksField('wl');
 
+  if (wishlistEditingId === null && dupBlocksSave('wishlist')) return;
   if (wishlistEditingId !== null) {
     const i = bookWishlist.findIndex(x => x.id === wishlistEditingId);
     if (i !== -1) bookWishlist[i] = normalizeWishlistItem({ ...bookWishlist[i], type, title, creator, notes, links });
@@ -548,6 +550,19 @@ const DUP_FORMS = {
     describe: b => `“${b.title}”${b.author ? ` by ${b.author}` : ''}`,
     open: id => { closeModal(); openEditModal(id); },
   },
+  // The wishlist: a book already in the library (or inside a box set there),
+  // or already on the wishlist. See locateDup.
+  wishlist: {
+    note: 'wl-dup', fields: ['wl-title', 'wl-author'],
+    adding: () => wishlistEditingId === null,
+    draft: () => {
+      const author = document.getElementById('wl-author').value;
+      return { title: document.getElementById('wl-title').value, author, creator: author,
+               type: document.querySelector('input[name="wl-type"]:checked')?.value || 'book', isbn: pendingScanCode || '' };
+    },
+    describe: r => { const by = r.author || r.creator; return `“${r.title}”${by ? ` by ${by}` : ''}`; },
+    open: id => { closeWishlistModal(); if (_wlHit && _wlHit.where === 'wishlist') openWishlistModal(id); else openEditModal(id); },
+  },
   media: {
     note: 'm-dup', fields: ['m-title', 'm-year'],
     adding: () => mediaEditingId === null,
@@ -575,6 +590,27 @@ const DUP_FORMS = {
 };
 
 const _dupAck = {};     // kind -> the match a Save has already warned about
+let _wlHit = null;      // the wishlist form's current match: where it lives, for Open it
+
+// The record `draft` duplicates, for a form: { rec, story?, where? }, or null.
+// A book is also found inside a box set or anthology (findInAnthology); a
+// wishlist book is checked against the library first, then the wishlist.
+function locateDup(kind, draft) {
+  if (kind === 'wishlist') {
+    if ((draft.type || 'book') === 'book') {
+      const lib = findDuplicate('books', draft);
+      if (lib) return { rec: lib, where: 'library' };
+      const inSet = findInAnthology(draft);
+      if (inSet) return { rec: inSet.book, story: inSet.story, where: 'library' };
+    }
+    const w = findDuplicate('wishlist', draft, wishlistEditingId);
+    return w ? { rec: w, where: 'wishlist' } : null;
+  }
+  const rec = findDuplicate(kind, draft);
+  if (rec) return { rec };
+  const inSet = kind === 'books' ? findInAnthology(draft) : null;
+  return inSet ? { rec: inSet.book, story: inSet.story } : null;
+}
 const _dupTimer = {};
 
 // Repaints the note for `kind` and returns the matching record, or null.
@@ -582,11 +618,9 @@ function paintDup(kind) {
   const f = DUP_FORMS[kind];
   const box = document.getElementById(f.note);
   if (!box) return null;
-  const draft = f.adding() ? f.draft() : null;
-  let dup = draft ? findDuplicate(kind, draft) : null;
-  // A book can also be in the library inside a box set or anthology.
-  const inSet = !dup && kind === 'books' && draft ? findInAnthology(draft) : null;
-  if (inSet) dup = inSet.book;
+  const hit = f.adding() ? locateDup(kind, f.draft()) : null;
+  const dup = hit && hit.rec;
+  if (kind === 'wishlist') _wlHit = hit;
   if (!dup) {
     box.classList.remove('armed');
     _dupAck[kind] = undefined;          // a changed draft has to be confirmed afresh
@@ -612,8 +646,8 @@ function paintDup(kind) {
   const armed = _dupAck[kind] === dup.id;
   box.hidden = false;
   box.classList.toggle('armed', armed);
-  box.innerHTML = `<div><strong>Already in your library:</strong> ${inSet
-      ? `${esc(`“${inSet.story.title}”`)} is in ${esc(f.describe(dup))}`
+  box.innerHTML = `<div><strong>Already ${hit.where === 'wishlist' ? 'on your wishlist' : 'in your library'}:</strong> ${hit.story
+      ? `${esc(`“${hit.story.title}”`)} is in ${esc(f.describe(dup))}`
       : esc(f.describe(dup))}${esc(when)}.</div>
     ${f.extra ? `<div class="dup-extra">${esc(f.extra)}</div>` : ''}
     ${armed ? '<div class="dup-armed">Tap Save again to add another copy anyway.</div>' : ''}
@@ -658,6 +692,8 @@ for (const [kind, f] of Object.entries(DUP_FORMS)) {
 }
 document.querySelectorAll('input[name="m-type"]').forEach(r =>
   r.addEventListener('change', () => paintDupSoon('media')));
+document.querySelectorAll('input[name="wl-type"]').forEach(r =>
+  r.addEventListener('change', () => paintDupSoon('wishlist')));
 
 
 // ─── GAME AUTOFILL FROM A STORE LINK ──────────────────────────────────
