@@ -69,6 +69,7 @@
 .gh-panel .sec-state { font-weight: 400; color: var(--text-light); }
 .gh-panel .settings-body { padding: 0 0.85rem 0.85rem; }
 
+.banner-undo { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0.25rem 0.5rem; margin-left: 0.5rem; text-decoration: underline; cursor: pointer; }
 .status-banner.banner-error { background: var(--coral-50); border-color: var(--coral-200); color: var(--coral-600); }
 
 .stars { color: var(--amber-200); font-size: 13px; letter-spacing: 1px; }

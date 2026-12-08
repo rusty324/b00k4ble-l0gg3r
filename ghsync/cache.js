@@ -62,11 +62,15 @@ export function createCache(namespace, { source = () => null } = {}) {
     }
   }
 
+  // A tombstone's entry ends in '!': a shadow is also what tells a record that
+  // is gone from one that was deleted on purpose.
+  const shadowValue = (r) => (r && r.deleted ? '!' : '') + hash(JSON.stringify(r));
+
   function writeShadow(path, records) {
     const m = {};
     for (const r of Array.isArray(records) ? records : []) {
       if (!r || r.id == null || r.id === '') { localStorage.removeItem(SHADOW + path); return; }
-      m[r.id] = hash(JSON.stringify(r));
+      m[r.id] = shadowValue(r);
     }
     try {
       localStorage.setItem(SHADOW + path, JSON.stringify(m));
@@ -113,6 +117,7 @@ export function createCache(namespace, { source = () => null } = {}) {
       }
     },
     hash,
+    shadowValue,
     isSourced: (path) => !!source(path),
 
     // An older version kept a full copy in <ns>.data.<path>. Keep what it

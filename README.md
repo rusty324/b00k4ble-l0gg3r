@@ -8,6 +8,8 @@ and can sync between devices through a private GitHub repository.
 
 - **Books, Movies & TV, Games, Wishlist, Stats** tabs, with grid, list and
   series views, filters, bulk edit, duplicate finding and merging.
+- **Undo** for deletes and merges (single or bulk): a button on the banner
+  that follows, and **⋯ → Undo** for the last ten this session.
 - **Adding:** by hand, by search (Open Library for books, TMDb for film and
   TV), or by pointing the camera at a cover or barcode.
 - **Covers:** found automatically, linked, or uploaded.

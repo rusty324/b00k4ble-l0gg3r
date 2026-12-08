@@ -54,6 +54,7 @@
       <div class="settings-wrap">
         <button class="btn btn-sm" id="settingsBtn" onclick="toggleSettingsMenu()" title="Settings">⋯</button>
         <div id="settingsMenu" class="settings-menu" style="display:none">
+          <button class="settings-item" id="settingsUndoBtn" onclick="undoLast(); closeSettingsMenu()" hidden>↩ Undo</button>
           <button class="settings-item" id="settingsThemeBtn" onclick="openThemeSheet(); closeSettingsMenu()">
             <span aria-hidden="true">🌗</span> <span id="settingsThemeLabel">Themes</span>
           </button>
@@ -994,6 +995,7 @@
 <script src="js/app/missing-view.js"></script>
 <script src="js/app/next-reads.js"></script>
 <script src="js/app/merge.js"></script>
+<script src="js/app/undo.js"></script>
 <script src="js/app/duplicates-view.js"></script>
 <script src="js/app/sync-resolver.js"></script>
 <script src="js/app/bulk-edit.js"></script>

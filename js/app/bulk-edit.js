@@ -117,8 +117,9 @@ function bulkSetStatus(value) {
 
 function bulkDelete() {
   const { kind, ids } = _bulk;
-  if (!ids.size || !confirm(`Delete ${ids.size} ${bulkNoun(kind, ids.size)}? This cannot be undone.`)) return;
+  if (!ids.size || !confirm(`Delete ${ids.size} ${bulkNoun(kind, ids.size)}?`)) return;
   const n = ids.size;
+  rememberUndo(kind, `Deleted ${n} ${bulkNoun(kind, n)}`, [...ids]);
   switch (kind) {
     case 'books': books        = books.filter(r => !ids.has(r.id)); break;
     case 'media': mediaLibrary = mediaLibrary.filter(r => !ids.has(r.id)); break;
@@ -127,7 +128,7 @@ function bulkDelete() {
   BULK_SAVE[kind]();
   ids.clear();
   renderPage();
-  flashBanner(`Deleted ${n} ${bulkNoun(kind, n)}.`);
+  flashBanner(`Deleted ${n} ${bulkNoun(kind, n)}.`, true);
   paintBulk();
 }
 
@@ -237,7 +238,7 @@ function bulkMerge() {
     if (!merged || !_bulk) return;
     _bulk.ids = new Set([merged.id]);
     paintBulk();
-    flashBanner(`Merged ${ids.length} ${bulkNoun(kind, ids.length)} into “${merged.title}”.`);
+    flashBanner(`Merged ${ids.length} ${bulkNoun(kind, ids.length)} into “${merged.title}”.`, true);
   } });
 }
 

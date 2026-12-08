@@ -209,5 +209,16 @@ the PUT body.
   a size but reads back empty throws rather than parsing as an empty list.
   Writes are also capped at 100 MB, but the whole collection is one request
   and one localStorage entry, so shard long before that.
+- **A save refused with `ShrinkGuardError`** — `save()` found records in the
+  last-synced state (the shadow) that the new list neither keeps nor
+  tombstones. Every deliberate removal leaves a tombstone, so this means the
+  device's copy is stale or damaged; sending it would shrink the repo. Nothing
+  is sent and the status is `'error'`. `save(c, records, { force: true })`
+  sends anyway (`UNEXPLAINED_LOSS` is the threshold). A tombstone's shadow
+  entry ends in `!` so pruned tombstones don't count.
+- **Undone deletions** — a live record with `restoredAt` later than a
+  tombstone's `deletedAt` beats it in `mergeRemote()` (and an older tombstone
+  loses to it); a newer delete wins again. The app owns that field
+  (`js/app/state.js`, `js/app/undo.js`).
 - **GitHub keeps history** — deleting data in the app does not remove it from
   earlier commits. Only deleting the data repo really erases it.

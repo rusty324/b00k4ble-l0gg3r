@@ -217,14 +217,23 @@ function setGenreValues(inputId, values) {
 
 // A short message in the status banner under the header, gone after a few
 // seconds. sync.js has its own copy for sync messages; this one is the app's.
-function flashBanner(message) {
+function flashBanner(message, withUndo = false) {
   const b = document.getElementById('statusBanner');
   if (!b) return;
   b.textContent = message;
   b.classList.remove('banner-error');
   b.classList.add('visible');
+  const offer = withUndo && canUndo();
+  if (offer) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'banner-undo';
+    btn.textContent = 'Undo';
+    btn.onclick = () => undoLast();
+    b.append(' ', btn);
+  }
   clearTimeout(flashBanner._t);
-  flashBanner._t = setTimeout(() => b.classList.remove('visible'), 4000);
+  flashBanner._t = setTimeout(() => b.classList.remove('visible'), offer ? 10000 : 4000);
 }
 
 // The ✕ in every tab's search box. It clears through the box's own oninput,

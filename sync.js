@@ -254,6 +254,14 @@ function explainSyncError(err) {
        + 'Nothing has been uploaded, so neither side has been changed.',
     fix: 'Choose whether to merge them or keep one side.',
   };
+  if (err && err.name === 'ShrinkGuardError') return {
+    short: 'Not uploaded: this device is missing entries the repo has.',
+    why: `This device's ${err.collection} list is missing ${err.ids.length} entries that the data repo `
+       + 'has, and none of them were deleted here. That usually means this device is out of date '
+       + '(it was closed or asleep while another device made changes). Nothing was uploaded, so the '
+       + 'repo still has everything.',
+    fix: "Almost always: use the repo's copy. Upload this device's copy only if you really did remove them.",
+  };
   if (err && err.name === 'NotFoundError') return {
     short: `GitHub can't find ${repo} on “${branch}”, or the token can't see it.`,
     why: `GitHub can't find ${repo} on branch “${branch}” — or your token has no access to it. `
@@ -311,7 +319,26 @@ function paintProblem() {
     h('p', { class: 'muted' }, `${queued} file${queued === 1 ? '' : 's'} waiting to upload.`),
     error.name === 'ResolutionNeededError'
       ? h('button', { class: 'btn btn-sm btn-primary', id: 'ghResolve', onclick: () => window.openSyncResolver?.() }, 'Choose…')
-      : h('button', { class: 'btn btn-sm', id: 'ghRetry', onclick: retrySync }, 'Retry now'));
+      : error.name === 'ShrinkGuardError'
+        ? h('div', { class: 'field-row' },
+            h('button', { class: 'btn btn-sm btn-primary', id: 'ghUseRepo', onclick: () => useRepoCopy(error.collection) }, "Use the repo's copy"),
+            h('button', { class: 'btn btn-sm', id: 'ghForceUpload', onclick: () => forceUpload(error.collection) }, "Upload this device's copy anyway"))
+        : h('button', { class: 'btn btn-sm', id: 'ghRetry', onclick: retrySync }, 'Retry now'));
+}
+
+// The two ways out of a held, shrinking save (ShrinkGuardError).
+// Forgetting the sha makes the next refresh see the repo's file as new and
+// replace this device's list with it.
+async function useRepoCopy(collection) {
+  store.cache.setSha(store.files[collection], null);
+  store.cache.clearDirty(store.files[collection]);
+  await store.refresh();
+  paintBadge();
+}
+
+async function forceUpload(collection) {
+  try { await store.save(collection, window.syncSnapshot(collection), { force: true }); } catch { /* status says why */ }
+  paintBadge();
 }
 
 async function retrySync() {

@@ -207,3 +207,4 @@ main {
 .status-banner { font-size: 13px; color: var(--text-muted); padding: 0.5rem 0.875rem; background: var(--gray-50); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; display: none; }
 .status-banner.visible { display: block; }
 
+.settings-item[hidden] { display: none; }
