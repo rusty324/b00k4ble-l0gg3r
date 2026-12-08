@@ -174,6 +174,102 @@ const _knownIds = {};
   _knownIds[c] = new Set(collectionArray(c).map(r => r.id));
 });
 
+// ─── STALE MEMORY (another tab, or a page that was suspended) ─────────
+// localStorage is shared by every tab and Home Screen instance of this
+// origin, but each page holds its own copy in memory. A page left open (or
+// suspended in the background) while another one refreshed from the data repo
+// kept the old library in memory; its next save then wrote that old library
+// back to storage AND pushed it, checked against the sha the other page had
+// just stored — so GitHub saw nothing wrong and the repo shrank to the old
+// size. Before any save, memory is therefore reconciled with storage, by id,
+// against what this page last read or wrote:
+//   - a record this page added, changed or removed since then is this page's;
+//   - any other record is storage's (so another page's additions arrive, and
+//     its removals are honoured).
+const _base = {};   // collection -> { raw: the storage string last read/written, sers: Map id -> record JSON then }
+const _serOf = (collection, r) => JSON.stringify(r, SYNC_COLLECTIONS[collection].replacer);
+
+function markSynced(collection) {
+  _base[collection].sers = new Map(collectionArray(collection).map(r => [r.id, _serOf(collection, r)]));
+}
+for (const c of ['books', 'media', 'wishlist', 'games']) {
+  _base[c] = { raw: null, sers: null };
+}
+// Called once SYNC_COLLECTIONS exists (end of this file).
+function initBase() {
+  for (const c of Object.keys(SYNC_COLLECTIONS)) {
+    _base[c].raw = localStorage.getItem(SYNC_COLLECTIONS[c].key);
+    markSynced(c);
+  }
+}
+
+function assignCollection(collection, next) {
+  switch (collection) {
+    case 'books':
+      books = next;
+      // render()'s filter cache is keyed partly on this counter.
+      _booksMutation++;
+      _filteredCache = null;
+      break;
+    case 'media':    mediaLibrary = next; break;
+    case 'wishlist': bookWishlist = next; break;
+    case 'games':    videoGames   = next; break;
+  }
+}
+
+// -> true when memory changed because storage had moved on.
+function reconcileWithStorage(collection) {
+  const spec = SYNC_COLLECTIONS[collection];
+  const base = _base[collection];
+  const raw = localStorage.getItem(spec.key);
+  if (raw == null || raw === base.raw) return false;
+  let theirs;
+  try { theirs = JSON.parse(raw); } catch { return false; }
+  if (!Array.isArray(theirs)) return false;
+
+  const mine = collectionArray(collection);
+  const M = new Map(mine.map(r => [r.id, r]));
+  const T = new Map(theirs.map(r => [r.id, r]));
+  const out = [];
+  const droppedByThem = [];
+  for (const id of new Set([...T.keys(), ...M.keys(), ...base.sers.keys()])) {
+    const m = M.get(id), t = T.get(id), was = base.sers.get(id);
+    const iChanged = m ? was !== _serOf(collection, m) : was !== undefined;
+    if (iChanged) { if (m) out.push(m); continue; }
+    if (t) out.push(spec.normalize(t));
+    else if (was !== undefined) droppedByThem.push(id);
+  }
+  // Their order first, then what only this page has: the order is not theirs
+  // to dictate for records they never saw, and sorting happens at render.
+  const order = new Map([...T.keys()].map((id, i) => [id, i]));
+  out.sort((a, b) => (order.has(a.id) ? order.get(a.id) : 1e9) - (order.has(b.id) ? order.get(b.id) : 1e9));
+
+  const before = JSON.stringify(mine, spec.replacer);
+  assignCollection(collection, out);
+  // Records another page removed are gone, not deleted here; ones it added
+  // are known. What this page itself removed stays "known" so it is noticed.
+  const known = _knownIds[collection];
+  for (const id of droppedByThem) known.delete(id);
+  for (const r of out) known.add(r.id);
+  base.raw = raw;
+  markSynced(collection);
+  return JSON.stringify(out, spec.replacer) !== before;
+}
+
+// Follow another page's changes as they happen, and on coming back to the
+// front (a suspended page gets no storage events), so what is on screen is
+// what is stored. A page's own edits are never lost to this: they are in
+// memory and are merged by id, as above.
+function followStorage() {
+  let moved = false;
+  for (const c of Object.keys(SYNC_COLLECTIONS)) if (reconcileWithStorage(c)) moved = true;
+  if (moved && typeof renderPage === 'function') renderPage();
+}
+window.addEventListener('storage', e => {
+  if (e.storageArea === localStorage && Object.values(SYNC_COLLECTIONS).some(s => s.key === e.key)) followStorage();
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') followStorage(); });
+
 function noteDeletions(collection) {
   const now = new Set(collectionArray(collection).map(r => r.id));
   const gone = [..._knownIds[collection]].filter(id => !now.has(id));
@@ -184,6 +280,11 @@ function noteDeletions(collection) {
   const at = Date.now();
   for (const id of gone) map[id] = at;
   writeTombs(pruneTombs(t));
+  const rs = readRestored();
+  if (rs[collection] && gone.some(id => id in rs[collection])) {
+    for (const id of gone) delete rs[collection][id];
+    writeRestored(rs);
+  }
 }
 
 function pruneTombs(t) {
@@ -194,6 +295,31 @@ function pruneTombs(t) {
 }
 
 const tombsFor = collection => readTombs()[collection] || {};
+
+// ─── RESTORED (undo) ──────────────────────────────────────────────────
+// A tombstone always beats a live copy of its id, so an undone deletion has to
+// say that it came later: the record travels with `restoredAt`, and beats a
+// tombstone older than that (ghsync/store.js mergeRemote). A later delete
+// writes a newer tombstone, which wins again.
+const RESTORED_KEY = 'restored';
+function readRestored() {
+  try { return JSON.parse(localStorage.getItem(RESTORED_KEY)) || {}; } catch { return {}; }
+}
+const restoredFor = collection => readRestored()[collection] || {};
+function writeRestored(r) {
+  const cutoff = Date.now() - TOMB_TTL;
+  for (const c of Object.keys(r)) for (const [id, at] of Object.entries(r[c])) if (!(at > cutoff)) delete r[c][id];
+  try { localStorage.setItem(RESTORED_KEY, JSON.stringify(r)); } catch { /* quota: worst case is the deletion winning */ }
+}
+// This device brings these ids back.
+function markRestored(collection, ids) {
+  forgetTombs(collection, ids);
+  const r = readRestored();
+  const map = r[collection] || (r[collection] = {});
+  const at = Date.now();
+  for (const id of ids) map[id] = at;
+  writeRestored(r);
+}
 
 // What a push carries for deletions.
 // Forget this device's deletions of these ids — when the user has chosen to
@@ -220,6 +346,7 @@ function tombRecords(collection) {
 function storeLocal(key, json) {
   try {
     localStorage.setItem(key, json);
+    for (const c of Object.keys(SYNC_COLLECTIONS)) if (SYNC_COLLECTIONS[c].key === key) _base[c].raw = json;
     return true;
   } catch (e) {
     const b = document.getElementById('statusBanner');
@@ -236,8 +363,10 @@ function storeLocal(key, json) {
 
 // The local half of a save, without the trip out to the data repo.
 function saveLocal() {
+  reconcileWithStorage('books');
   _booksMutation++;
   storeLocal('myLibrary', JSON.stringify(books, stripSearchStr));
+  markSynced('books');
 }
 
 function save() {
@@ -262,21 +391,27 @@ function saveSoon() {
 }
 
 function saveWishlist() {
+  reconcileWithStorage('wishlist');
   storeLocal('bookWishlist', JSON.stringify(bookWishlist));
+  markSynced('wishlist');
   noteDeletions('wishlist');
   touchTab('wishlist');
   syncPush('wishlist');
 }
 
 function saveMedia() {
+  reconcileWithStorage('media');
   storeLocal('mediaLibrary', JSON.stringify(mediaLibrary));
+  markSynced('media');
   noteDeletions('media');
   touchTab('media');
   syncPush('media');
 }
 
 function saveGames() {
+  reconcileWithStorage('games');
   storeLocal('videoGames', JSON.stringify(videoGames));
+  markSynced('games');
   noteDeletions('games');
   touchTab('games');
   syncPush('games');
@@ -302,6 +437,8 @@ function syncSnapshot(collection) {
     case 'games':    records = videoGames; break;
     default:         return null;
   }
+  const restored = restoredFor(collection);
+  if (Object.keys(restored).length) records = records.map(r => restored[r.id] ? { ...r, restoredAt: restored[r.id] } : r);
   const tombs = tombRecords(collection);
   return tombs.length ? [...records, ...tombs] : records;
 }
@@ -334,7 +471,26 @@ function applySyncedData(collection, records) {
   // Deletions made elsewhere: remember them (newest wins), and drop every
   // tombstoned id from what is applied — including a live copy a stale
   // device still sends.
-  const incoming = records.filter(r => r && r.deleted);
+  //
+  // Undone deletions come the other way: a live record carrying `restoredAt`
+  // later than the tombstone this device holds lifts that tombstone, and a
+  // tombstone older than this device's own restore is ignored.
+  const restored = restoredFor(collection);
+  const lifts = records.filter(r => r && !r.deleted && r.restoredAt);
+  if (lifts.length) {
+    const t = readTombs();
+    const map = t[collection] || {};
+    const rs = readRestored();
+    const rmap = rs[collection] || (rs[collection] = {});
+    let tChanged = false;
+    for (const r of lifts) {
+      if (map[r.id] && r.restoredAt > map[r.id]) { delete map[r.id]; tChanged = true; }
+      if (!(rmap[r.id] >= r.restoredAt)) rmap[r.id] = r.restoredAt;
+    }
+    if (tChanged) writeTombs(t);
+    writeRestored(rs);
+  }
+  const incoming = records.filter(r => r && r.deleted && !(restored[r.id] > r.deletedAt));
   if (incoming.length) {
     const t = readTombs();
     const map = t[collection] || (t[collection] = {});
@@ -342,7 +498,11 @@ function applySyncedData(collection, records) {
     writeTombs(pruneTombs(t));
   }
   const tombs = tombsFor(collection);
-  const next = records.filter(r => r && !r.deleted && !tombs[r.id]).map(spec.normalize);
+  const next = records.filter(r => r && !r.deleted && !tombs[r.id]).map(r => {
+    if (!('restoredAt' in r)) return spec.normalize(r);
+    const { restoredAt, ...rest } = r;
+    return spec.normalize(rest);
+  });
   const json = JSON.stringify(next, spec.replacer);
   if (json === localStorage.getItem(spec.key)) return false;
 
@@ -355,20 +515,11 @@ function applySyncedData(collection, records) {
 
   storeLocal(spec.key, json);
 
-  switch (collection) {
-    case 'books':
-      books = next;
-      // render()'s filter cache is keyed partly on this counter.
-      _booksMutation++;
-      _filteredCache = null;
-      break;
-    case 'media':    mediaLibrary = next; break;
-    case 'wishlist': bookWishlist = next; break;
-    case 'games':    videoGames   = next; break;
-  }
+  assignCollection(collection, next);
+  markSynced(collection);
   _knownIds[collection] = new Set(next.map(r => r.id));   // a remote removal is not a local delete
   if (reallyChanged) touchTab(collection);
   return true;
 }
 
-
+initBase();

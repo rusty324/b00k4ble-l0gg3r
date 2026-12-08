@@ -262,11 +262,13 @@ function confirmMerge() {
   const survivor = mergeSurvivor(recs);
   const merged = mergeRecords(kind, survivor, recs.filter(r => r !== survivor), { asSets, title: picked('title'), author: picked('author') });
   const drop = new Set(recs.filter(r => r !== survivor).map(r => r.id));
+  rememberUndo(kind, `Merged ${recs.length} into “${merged.title}”`, [...drop], [survivor.id]);
   const keep = list => list.filter(r => !drop.has(r.id)).map(r => (r.id === merged.id ? merged : r));
   if (kind === 'books') { books = keep(books); save(); }
   else if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
   else { videoGames = keep(videoGames); saveGames(); }
   renderPage();
+  flashBanner(`Merged ${recs.length} into “${merged.title}”.`, true);
   done(merged);
 }
 

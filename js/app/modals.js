@@ -226,9 +226,11 @@ function deleteBook(id) {
   const b = books.find(x => x.id === id);
   if (!b) return;
   if (!confirm(`Delete "${b.title}"?`)) return;
+  rememberUndo('books', `Deleted “${b.title}”`, [id]);
   books = books.filter(x => x.id !== id);
   save();
   render();
+  flashBanner(`Deleted “${b.title}”.`, true);
 }
 
 
@@ -297,9 +299,11 @@ function deleteWishlistItem(id) {
   const item = bookWishlist.find(x => x.id === id);
   if (!item) return;
   if (!confirm(`Remove "${item.title}" from wishlist?`)) return;
+  rememberUndo('wishlist', `Removed “${item.title}” from the wishlist`, [id]);
   bookWishlist = bookWishlist.filter(x => x.id !== id);
   saveWishlist();
   renderWishlist();
+  flashBanner(`Removed “${item.title}” from the wishlist.`, true);
 }
 
 
@@ -525,9 +529,11 @@ function deleteMediaItem(id) {
   const m = mediaLibrary.find(x => x.id === id);
   if (!m) return;
   if (!confirm(`Delete "${m.title}"?`)) return;
+  rememberUndo('media', `Deleted “${m.title}”`, [id]);
   mediaLibrary = mediaLibrary.filter(x => x.id !== id);
   saveMedia();
   renderPage();
+  flashBanner(`Deleted “${m.title}”.`, true);
 }
 
 
@@ -1050,9 +1056,11 @@ function deleteGameItem(id) {
   const g = videoGames.find(x => x.id === id);
   if (!g) return;
   if (!confirm(`Delete "${g.title}"?`)) return;
+  rememberUndo('games', `Deleted “${g.title}”`, [id]);
   videoGames = videoGames.filter(x => x.id !== id);
   saveGames();
   renderPage();
+  flashBanner(`Deleted “${g.title}”.`, true);
 }
 
 

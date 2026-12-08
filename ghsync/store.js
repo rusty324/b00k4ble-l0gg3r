@@ -39,6 +39,20 @@ export class ResolutionNeededError extends Error {
   }
 }
 
+// A save that would drop records the repo is known to have, with no deletion
+// recorded for them. Every deliberate removal leaves a tombstone, so records
+// that are simply missing mean this device's copy is out of date (or damaged),
+// and sending it would shrink everyone's library. Held rather than sent.
+export const UNEXPLAINED_LOSS = 3;
+export class ShrinkGuardError extends Error {
+  constructor(collection, ids) {
+    super(`${collection}: this device's copy is missing ${ids.length} entries the repo has, and none were deleted here`);
+    this.name = 'ShrinkGuardError';
+    this.collection = collection;
+    this.ids = ids;
+  }
+}
+
 /**
  * @param {object} opts
  * @param {string}   opts.appId       localStorage namespace, e.g. 'notes'.
@@ -233,14 +247,33 @@ export function createStore(opts) {
     for (const r of Array.isArray(after) ? after : []) {
       if (!r || r.id == null || r.id === '') return null;
       seen.add(String(r.id));
-      if (shadow[r.id] !== cache.hash(JSON.stringify(r))) out.push(r.id);
+      if (shadow[r.id] !== cache.shadowValue(r)) out.push(r.id);
     }
     for (const id of Object.keys(shadow)) if (!seen.has(id)) out.push(Number.isFinite(+id) && String(+id) === id ? +id : id);
     return out;
   }
 
-  async function save(collection, records) {
+  // Ids the last-synced state held live that `records` neither keeps nor
+  // tombstones. Only knowable for a source-backed path (it has a shadow).
+  function unexplainedLoss(path, records) {
+    const shadow = cache.isSourced(path) ? cache.getShadow(path) : null;
+    if (!shadow || !Array.isArray(records)) return [];
+    const have = new Set(records.map((r) => String(r?.id)));
+    return Object.keys(shadow).filter((id) => !shadow[id].startsWith('!') && !have.has(id));
+  }
+
+  // opts.force: send it anyway (the user has seen the warning).
+  async function save(collection, records, opts = {}) {
     const path = files[collection];
+    if (!opts.force) {
+      const lost = unexplainedLoss(path, records);
+      if (lost.length >= UNEXPLAINED_LOSS) {
+        const err = new ShrinkGuardError(collection, lost);
+        setStatus('error', err);
+        emit({ type: 'guarded', collection });
+        throw err;
+      }
+    }
     // Remember which records this save touched, so a conflict merge lets
     // only those win (mergeRemote). A path already queued without a list —
     // seeded, moved to another folder, resolved — stays untracked.
@@ -413,9 +446,13 @@ export function createStore(opts) {
     // A record with `deleted: true` is a tombstone; letting a live copy beat
     // it is how a deleted record came back (a stale device, or a delete
     // racing an edit). Ids are never reused, so a deletion is always final.
+    // The one exception: a live record carrying `restoredAt` later than the
+    // tombstone is an undone deletion (and a tombstone older than a restore
+    // is stale). Anything else, the tombstone wins.
     const put = (r) => {
       const other = byId.get(r.id);
-      if (other && other.deleted && !r.deleted) return;
+      if (other && other.deleted && !r.deleted && !(r.restoredAt > other.deletedAt)) return;
+      if (other && !other.deleted && r.deleted && other.restoredAt > r.deletedAt) return;
       byId.set(r.id, r);
     };
     if (edited) {
