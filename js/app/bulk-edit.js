@@ -252,12 +252,12 @@ function bulkSeries() {
 function bulkRemoveSeries() {
   if (!_bulk || !_bulk.ids.size) return;
   const { kind, ids } = _bulk;
-  const inOne = collectionArray(kind).filter(r => ids.has(r.id) && (r.series || r.subseries)).length;
+  const inOne = collectionArray(kind).filter(r => ids.has(r.id) && (r.series || r.subseries || r.subsubseries)).length;
   if (!inOne) { flashBanner(`None of the selected ${bulkNoun(kind, 2)} is in a series.`); return; }
   if (!confirm(`Take ${inOne} ${bulkNoun(kind, inOne)} out of ${inOne === 1 ? 'its series' : 'their series'}?`)) return;
   bulkApply(r => {
     if (kind === 'books' && r.series) r.ignoredGaps = [];
-    r.series = ''; r.subseries = '';
+    r.series = ''; r.subseries = ''; r.subsubseries = '';
     return r;
   }, () => `Took ${inOne} ${bulkNoun(kind, inOne)} out of ${inOne === 1 ? 'its series' : 'their series'}.`);
 }

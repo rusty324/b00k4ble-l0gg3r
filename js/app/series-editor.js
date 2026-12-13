@@ -28,6 +28,9 @@ function fillSeriesForm(p, kind, rec) {
   const sub = splitSeries(rec?.subseries);
   set(`${p}-subseries`, sub.name); set(`${p}-subseriesIndex`, sub.number);
   fillDatalist(`${p}-dl-subseries`, [...seriesSpellingsOf(kind).values()]);
+  const sub3 = splitSeries(rec?.subsubseries);
+  set(`${p}-subsubseries`, sub3.name); set(`${p}-subsubseriesIndex`, sub3.number);
+  fillDatalist(`${p}-dl-subsubseries`, [...seriesSpellingsOf(kind).values()]);
 }
 
 function fillDatalist(id, names) {
@@ -41,14 +44,16 @@ function canonicalSeries(kind, name, excludeId = null) {
   return seriesSpellingsOf(kind, excludeId).get(textKey(name)) || name;
 }
 
-// -> { series, subseries } from the form. A sub-series needs a series.
+// -> { series, subseries, subsubseries } from the form. A sub-series needs a
+// series, and a sub-sub-series a sub-series.
 function readSeriesForm(p, kind, excludeId) {
   const val = id => (document.getElementById(id)?.value || '').trim();
   const name = canonicalSeries(kind, val(`${p}-series`), excludeId);
   const series = joinSeries(name, val(`${p}-seriesIndex`));
   const subName = canonicalSeries(kind, val(`${p}-subseries`), excludeId);
   const subseries = series || p === 'f' ? joinSeries(subName, val(`${p}-subseriesIndex`)) : '';
-  return { series, subseries };
+  const subsubseries = subseries ? joinSeries(canonicalSeries(kind, val(`${p}-subsubseries`), excludeId), val(`${p}-subsubseriesIndex`)) : '';
+  return { series, subseries, subsubseries };
 }
 
 // ─── the editor ───────────────────────────────────────────────────────

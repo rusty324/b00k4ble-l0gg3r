@@ -169,7 +169,7 @@ function applyLinks(obj, raw) {
 // whether or not it was touched, so without this a book edited once picks up
 // isbn:"", asin:"", coverUrl:"" and notes:"" for good — carried in every
 // export and every push after that. An empty field is absence, not a value.
-const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished', 'subseries'];
+const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished', 'subseries', 'subsubseries'];
 
 function dropEmpty(obj) {
   for (const k of OPTIONAL_TEXT) {
@@ -433,7 +433,8 @@ const seriesSpellings = (excludeId = null) =>
 
 // Books, Movies & TV and Games all have a series, and within it an optional
 // sub-series ("Cosmere #4" with "Mistborn #2"): two "Name #N" strings,
-// `series` and `subseries`, each read through splitSeries. The number in the
+// `series` and `subseries` (and a third level, `subsubseries`: Cosmere >
+// Mistborn > Era 1), each read through splitSeries. The number in the
 // series orders the whole series; the one in the sub-series orders just it.
 const SERIES_KINDS = ['books', 'media', 'games'];
 const seriesText = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
@@ -443,7 +444,7 @@ const seriesText = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
 // spelling of a name the other already uses ("Cosmere" typed as a sub-series).
 const seriesSpellingsOf = (kind, excludeId = null) =>
   preferredSpellings(collectionArray(kind).filter(r => r.id !== excludeId)
-    .flatMap(r => [splitSeries(r.series).name, splitSeries(r.subseries).name]));
+    .flatMap(r => [r.series, r.subseries, r.subsubseries].map(v => splitSeries(v).name)));
 // An anthology — a book collecting stories — lists them: `stories`, in
 // contents order, each { title, author?, series? }. The author is only kept
 // when it is the story's own to say (an anthology of many hands); the
@@ -501,7 +502,7 @@ function storiesOfSeries(key) {
 
 // "Cosmere #4 · Mistborn #2" — how a card and a detail sheet show it.
 function seriesLine(r) {
-  return [r.series, r.subseries].map(seriesText).filter(Boolean).join(' · ');
+  return [r.series, r.subseries, r.subsubseries].map(seriesText).filter(Boolean).join(' · ');
 }
 // "Name #N", or just "Name", or '' with no name.
 const joinSeries = (name, number) => (name ? (number !== '' && number != null ? `${name} #${number}` : name) : '');
@@ -911,6 +912,7 @@ function normalizeBook(b) {
   const title  = b.title  != null ? String(b.title)  : '';
   const series = seriesText(b.series);
   const subseries = series ? seriesText(b.subseries) : '';
+  const subsubseries = subseries ? seriesText(b.subsubseries) : '';
   // What you hold: one copy per edition — its format, and the identifiers
   // and narrator that belong to that edition rather than to the book.
   let copies = normalizeBookCopies(b, formats);
@@ -921,7 +923,7 @@ function normalizeBook(b) {
   // Kept only while the book is Read, like a narrator only while it is an audiobook.
   const finished = status === 'read' ? normalizeFinished(b.finished) : '';
   const stories = normalizeStories(b.stories);
-  const _searchStr = searchFold([title, author, series, subseries, finished, ...genre,
+  const _searchStr = searchFold([title, author, series, subseries, subsubseries, finished, ...genre,
     ...stories.flatMap(st => [st.title, st.author, st.series]),
     ...copies.flatMap(c => [c.isbn, c.asin, c.narrator, c.edition, c.set])].filter(Boolean).join(' '));
 
@@ -930,7 +932,7 @@ function normalizeBook(b) {
   const rating = Number.isFinite(+b.rating) ? Math.max(0, Math.min(5, Math.round(+b.rating))) : 0;
 
   const book = dropEmpty(applyLinks({
-    ...b, id: normalizeId(b.id), title, series, subseries, author, finished, status, genre, rating, _searchStr,
+    ...b, id: normalizeId(b.id), title, series, subseries, subsubseries, author, finished, status, genre, rating, _searchStr,
   }, b.links));
   // Copies are the record — kept even when empty, since a book with no
   // `copies` at all reads as one from before them (and becomes Physical).
@@ -1160,6 +1162,7 @@ function normalizeVideoGame(g) {
     status: g.status || 'want',
     series: seriesText(g.series),
     subseries: seriesText(g.series) ? seriesText(g.subseries) : '',
+    subsubseries: seriesText(g.series) && seriesText(g.subseries) ? seriesText(g.subsubseries) : '',
     genre,
     rating: Number.isFinite(+g.rating) ? Math.max(0, Math.min(5, Math.round(+g.rating))) : 0,
     ...(g.coverUrl != null ? { coverUrl: String(g.coverUrl) } : {}),
@@ -1313,6 +1316,7 @@ function normalizeMediaItem(m) {
     status: m.status === 'watching' ? 'watched' : (m.status || 'want'),
     series: seriesText(m.series),
     subseries: seriesText(m.series) ? seriesText(m.subseries) : '',
+    subsubseries: seriesText(m.series) && seriesText(m.subseries) ? seriesText(m.subsubseries) : '',
     genre,
     rating: Number.isFinite(+m.rating) ? Math.max(0, Math.min(5, Math.round(+m.rating))) : 0,
     ...(m.posterUrl != null ? { posterUrl: String(m.posterUrl) } : {}),
