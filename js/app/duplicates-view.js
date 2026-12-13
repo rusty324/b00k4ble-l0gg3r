@@ -125,9 +125,11 @@ function dupSummary(kind, r) {
   return bits.filter(Boolean).map(String).join(' · ');
 }
 
-function dupRow(kind, r, s) {
+function dupRow(kind, r, s, g) {
   const why = s && s.why.length ? ` · ${s.why.join(', ')}` : '';
   return `<div class="dup-row">
+      <input type="checkbox" class="dup-check" data-kind="${kind}" data-id="${r.id}" data-g="${g}"${_dupSel.has(`${kind}:${r.id}`) ? ' checked' : ''}
+        aria-label="Select ${esc(r.title || 'Untitled')}" onclick="dupPick(event)">
       <div class="dup-row-text">
         <div class="missing-name">${esc(r.title || 'Untitled')}</div>
         ${s ? `<div class="dup-score" data-score="${s.score}"><span class="dup-pct ${s.score === 100 ? 'exact' : s.score >= 85 ? 'high' : 'low'}">${s.score}%</span>${esc(why)}</div>` : ''}
@@ -138,6 +140,104 @@ function dupRow(kind, r, s) {
         <button type="button" class="btn btn-sm btn-danger" onclick="deleteDupItem('${kind}', ${r.id})">Delete</button>
       </div>
     </div>`;
+}
+
+// ─── Selecting several entries ────────────────────────────────────────
+// Ticks live in the list; _dupSel ("kind:id") only carries them across a
+// redraw (the similarity filter, cancelling a merge).
+let _dupSel = new Set(), _dupAnchor = null;
+const dupChecks = () => [...document.querySelectorAll('#dupesBody .dup-check')];
+
+// Shift-click ticks (or unticks) everything listed between the last click
+// and this one — across groups too.
+function dupPick(e) {
+  const cb = e.target, all = dupChecks();
+  if (e.shiftKey && _dupAnchor && _dupAnchor !== cb && all.includes(_dupAnchor)) {
+    const a = all.indexOf(_dupAnchor), b = all.indexOf(cb);
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) all[i].checked = cb.checked;
+  }
+  _dupAnchor = cb;
+  paintDupSel();
+}
+
+// Tick everything between the first and last ticked entries in list order.
+function dupSelectBetween() {
+  const all = dupChecks(), on = all.map((c, i) => (c.checked ? i : -1)).filter(i => i >= 0);
+  if (on.length < 2) return;
+  for (let i = on[0]; i <= on[on.length - 1]; i++) all[i].checked = true;
+  paintDupSel();
+}
+
+function dupSelectAll(on) { dupChecks().forEach(c => { c.checked = on; }); paintDupSel(); }
+
+// The ticked entries as groups: [{ kind, g, ids }] in list order.
+function dupSelection() {
+  const out = new Map();
+  for (const c of dupChecks().filter(c => c.checked)) {
+    if (!out.has(c.dataset.g)) out.set(c.dataset.g, { kind: c.dataset.kind, g: c.dataset.g, ids: [] });
+    out.get(c.dataset.g).ids.push(Number(c.dataset.id));
+  }
+  return [...out.values()];
+}
+
+function paintDupSel() {
+  _dupSel = new Set(dupChecks().filter(c => c.checked).map(c => `${c.dataset.kind}:${c.dataset.id}`));
+  const bar = document.getElementById('dupBar');
+  if (!bar) return;
+  const sel = dupSelection(), n = _dupSel.size;
+  const mergeable = sel.filter(g => g.kind !== 'wishlist' && g.ids.length > 1);
+  const pairs = sel.filter(g => g.ids.length > 1);
+  const total = dupChecks().length;
+  bar.innerHTML = `<span class="dup-bar-count" id="dupCount">${n} selected</span>
+    <button type="button" class="btn btn-sm" id="dupAll" onclick="dupSelectAll(${n < total})">${n < total ? 'Select all' : 'Clear'}</button>
+    ${n ? `<button type="button" class="btn btn-sm" onclick="dupSelectBetween()"${n < 2 ? ' disabled' : ''}>Select between</button>` : ''}
+    <button type="button" class="btn btn-sm btn-primary" id="dupMergeSel" onclick="mergeSelectedDups()"${mergeable.length ? '' : ' disabled'}>Merge selected</button>
+    <button type="button" class="btn btn-sm" id="dupNotSel" onclick="notDuplicatesSelected()"${pairs.length ? '' : ' disabled'}>Not duplicates</button>
+    <button type="button" class="btn btn-sm btn-danger" id="dupDelSel" onclick="deleteSelectedDups()"${n ? '' : ' disabled'}>Delete selected</button>`;
+}
+
+// Entries ticked within the same group are merged into one title per group;
+// one group opens the usual dialog, several are merged with its defaults.
+function mergeSelectedDups() {
+  const groups = dupSelection().filter(g => g.kind !== 'wishlist' && g.ids.length > 1);
+  if (!groups.length) return;
+  if (groups.length === 1) { _dupSel = new Set(); return openMergeDialog(groups[0].kind, groups[0].ids); }
+  const count = groups.reduce((n, g) => n + g.ids.length, 0);
+  if (!confirm(`Merge the ${count} ticked entries into ${groups.length} titles (one per group of duplicates)? Each keeps its best-filled entry.`)) return;
+  const titles = groups.map(g => applyMerge(g.kind, mergeRecs(g.kind, g.ids)));
+  _dupSel = new Set();
+  renderPage();
+  flashBanner(`Merged ${count} entries into ${titles.filter(Boolean).length} titles.`, true);
+  openDuplicates();
+}
+
+function notDuplicatesSelected() {
+  const groups = dupSelection().filter(g => g.ids.length > 1);
+  if (!groups.length) return;
+  _dupSel = new Set();
+  groups.forEach(g => markNotDuplicates(g.kind, g.ids, true));
+  groups.map(g => g.kind).filter((k, i, a) => a.indexOf(k) === i).forEach(k => DUP_KINDS.find(d => d.kind === k).save());
+  openDuplicates();
+}
+
+function deleteSelectedDups() {
+  const groups = dupSelection();
+  const count = groups.reduce((n, g) => n + g.ids.length, 0);
+  if (!count || !confirm(`Delete the ${count} ticked entr${count === 1 ? 'y' : 'ies'}?`)) return;
+  for (const { kind, ids } of groups) {
+    const drop = new Set(ids);
+    rememberUndo(kind, `Deleted ${ids.length} duplicate${ids.length === 1 ? '' : 's'}`, ids);
+    const keep = list => list.filter(r => !drop.has(r.id));
+    if (kind === 'books') books = keep(books);
+    else if (kind === 'media') mediaLibrary = keep(mediaLibrary);
+    else if (kind === 'games') videoGames = keep(videoGames);
+    else bookWishlist = keep(bookWishlist);
+    DUP_KINDS.find(d => d.kind === kind).save();
+  }
+  _dupSel = new Set();
+  renderPage();
+  flashBanner(`Deleted ${count} entr${count === 1 ? 'y' : 'ies'}.`, true);
+  openDuplicates();
 }
 
 function setDupMinScore(v) {
@@ -157,12 +257,14 @@ function openDuplicates() {
       </select></label>
     ${total ? `<p class="dupes-intro">${total} group${total === 1 ? '' : 's'} of entries that look like the same thing.
       Keep one and delete the rest, or say they are different.
-      Each entry shows how alike it is to the closest other one in its group.</p>` : ''}
+      Each entry shows how alike it is to the closest other one in its group.
+      Tick entries to act on several at once; Shift-click a second tick, or use Select between, to take everything listed between two ticked entries.</p>
+      <div class="dup-bar" id="dupBar"></div>` : ''}
     ${total ? sections.map(d => `
       <h3 class="dupes-kind">${d.title}</h3>
-      <div class="missing-list">${d.groups.map(g => `
+      <div class="missing-list">${d.groups.map((g, gi) => `
         <div class="missing-item dup-group">
-          ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id))).join('')}
+          ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id), `${d.kind}${gi}`)).join('')}
           <div class="missing-actions">
             ${d.kind !== 'wishlist' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Merge into one title</button>` : ''}
             <button type="button" class="btn btn-sm" onclick="markNotDuplicates('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Not duplicates</button>
@@ -172,6 +274,7 @@ function openDuplicates() {
     <div class="detail-actions"><span class="detail-spacer"></span>
       <button type="button" class="btn" onclick="closeDuplicates()">Close</button></div>`;
   document.getElementById('dupesModal').classList.add('open');
+  paintDupSel();
 }
 
 function closeDuplicates() { document.getElementById('dupesModal')?.classList.remove('open'); }
@@ -251,6 +354,20 @@ function cancelMerge() {
   done(null);
 }
 
+// Folds recs into their survivor and saves; the caller redraws.
+function applyMerge(kind, recs, opts = {}) {
+  if (recs.length < 2) return null;
+  const survivor = mergeSurvivor(recs);
+  const merged = mergeRecords(kind, survivor, recs.filter(r => r !== survivor), opts);
+  const drop = new Set(recs.filter(r => r !== survivor).map(r => r.id));
+  rememberUndo(kind, `Merged ${recs.length} into “${merged.title}”`, [...drop], [survivor.id]);
+  const keep = list => list.filter(r => !drop.has(r.id)).map(r => (r.id === merged.id ? merged : r));
+  if (kind === 'books') { books = keep(books); save(); }
+  else if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
+  else { videoGames = keep(videoGames); saveGames(); }
+  return merged;
+}
+
 function confirmMerge() {
   if (!_merge) return;
   const { kind, ids, done } = _merge;
@@ -259,14 +376,8 @@ function confirmMerge() {
   if (recs.length < 2) return done(null);
   const asSets = [...document.querySelectorAll('#dupesBody [data-set-edition]')].filter(b => b.checked).map(b => b.dataset.setEdition);
   const picked = f => document.querySelector(`#dupesBody input[name="merge-${f}"]:checked`)?.value;
-  const survivor = mergeSurvivor(recs);
-  const merged = mergeRecords(kind, survivor, recs.filter(r => r !== survivor), { asSets, title: picked('title'), author: picked('author') });
-  const drop = new Set(recs.filter(r => r !== survivor).map(r => r.id));
-  rememberUndo(kind, `Merged ${recs.length} into “${merged.title}”`, [...drop], [survivor.id]);
-  const keep = list => list.filter(r => !drop.has(r.id)).map(r => (r.id === merged.id ? merged : r));
-  if (kind === 'books') { books = keep(books); save(); }
-  else if (kind === 'media') { mediaLibrary = keep(mediaLibrary); saveMedia(); }
-  else { videoGames = keep(videoGames); saveGames(); }
+  const merged = applyMerge(kind, recs, { asSets, title: picked('title'), author: picked('author') });
+  _dupSel = new Set();
   renderPage();
   flashBanner(`Merged ${recs.length} into “${merged.title}”.`, true);
   done(merged);
@@ -277,7 +388,7 @@ function mergeDuplicates(ids, kind = 'media') { openMergeDialog(kind, ids); }
 
 // Every record in the group is marked distinct from every other, so the
 // group never comes back; a new copy added later still matches as usual.
-function markNotDuplicates(kind, ids) {
+function markNotDuplicates(kind, ids, batch = false) {
   const group = new Set(ids);
   const arr = collectionArray(kind);
   for (let i = 0; i < arr.length; i++) {
@@ -285,6 +396,7 @@ function markNotDuplicates(kind, ids) {
     const others = new Set([...notDupOf(arr[i]), ...ids.filter(id => id !== arr[i].id)]);
     arr[i] = { ...arr[i], notDuplicateOf: [...others].sort((a, b) => a - b) };
   }
+  if (batch) return;
   DUP_KINDS.find(d => d.kind === kind).save();
   openDuplicates();
 }
