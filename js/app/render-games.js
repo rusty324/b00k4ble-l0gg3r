@@ -61,7 +61,7 @@ function hcardPoster(url, title, size) {
 // What the search box matches against (shared with the filters sheet's counts).
 const gameSearchText = g => [g.title, gamePlatformText(g),
   ...(g.copies || []).flatMap(c => [c.store && storeLabel(c.store), c.opensIn && storeLabel(c.opensIn), c.edition, c.set]).filter(Boolean),
-  ...(g.dlc || []).map(d => d.name), g.year, g.series, g.subseries, ...(g.genre || [])].filter(Boolean).join(' ');
+  ...(g.dlc || []).map(d => d.name), g.year, g.series, g.subseries, g.subsubseries, ...(g.genre || [])].filter(Boolean).join(' ');
 
 // listOnly: replace just the results container, leaving the toolbar (and
 // the focused search input inside it) intact — used by the search path.

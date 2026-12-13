@@ -3,7 +3,7 @@
 
 // ─── MEDIA RENDERING (Movies & TV tab) ────────────────────────────────
 // What the search box matches against (shared with the filters sheet's counts).
-const mediaSearchText = m => [m.title, m.year, m.series, m.subseries, ...(m.genre || []),
+const mediaSearchText = m => [m.title, m.year, m.series, m.subseries, m.subsubseries, ...(m.genre || []),
   ...(m.copies || []).flatMap(c => [c.edition, c.set, c.note])].filter(Boolean).join(' ');
 
 // A title's copies as compact badges: one per format with a count

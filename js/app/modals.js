@@ -167,7 +167,7 @@ function updateMediaStars(val) {
 // book still sticks.
 function canonicalSeriesName(name, excludeId) {
   if (!name) return name;
-  if (books.some(b => b.id !== excludeId && (splitSeries(b.series).name === name || splitSeries(b.subseries).name === name))) return name;
+  if (books.some(b => b.id !== excludeId && [b.series, b.subseries, b.subsubseries].some(v => splitSeries(v).name === name))) return name;
   return seriesSpellingsOf('books', excludeId).get(seriesKey(name)) || name;
 }
 
@@ -179,7 +179,7 @@ function saveBook() {
   const seriesName = canonicalSeriesName(document.getElementById('f-series').value.trim(), editingId);
   const seriesIdx  = document.getElementById('f-seriesIndex').value.trim();
   const series     = seriesName && seriesIdx ? `${seriesName} #${seriesIdx}` : seriesName;
-  const subseries  = series ? readSeriesForm('f', 'books', editingId).subseries : '';
+  const { subseries, subsubseries } = series ? readSeriesForm('f', 'books', editingId) : { subseries: '', subsubseries: '' };
   const coverUrl   = document.getElementById('f-coverUrl').value.trim();
   const links      = readLinksField('f');
 
@@ -209,11 +209,11 @@ function saveBook() {
     if (i !== -1) {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
-      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, author, finished, series, subseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
+      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
         ...(sameSeries ? {} : { ignoredGaps: [] }) });
     }
   } else {
-    books.push(normalizeBook({ id: newId(), title, author, finished, series, subseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
+    books.push(normalizeBook({ id: newId(), title, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
   }
 
   save();
@@ -497,7 +497,7 @@ function saveMediaItem() {
   const type    = document.querySelector('input[name="m-type"]:checked')?.value   || 'movie';
   const status  = document.querySelector('input[name="m-status"]:checked')?.value || 'want';
   const copies   = mediaCopiesForSave();
-  const { series, subseries } = readSeriesForm('m', 'media', mediaEditingId);
+  const { series, subseries, subsubseries } = readSeriesForm('m', 'media', mediaEditingId);
   // With copies, a show's seasons are each copy's (the normalizer unions them).
   const seasons  = type === 'tv' && !copies.length ? [..._mediaSeasons] : [];
   // The field wins; a TMDb pick only fills a blank one.
@@ -508,11 +508,11 @@ function saveMediaItem() {
     const i = mediaLibrary.findIndex(x => x.id === mediaEditingId);
     if (i !== -1) {
       mediaLibrary[i] = normalizeMediaItem({ ...mediaLibrary[i], ...renamedBlurb(mediaLibrary[i], title), title, type, year, genre, copies, status, notes, rating: mediaRating, links,
-        series, subseries, seasons, seasonCount: _mediaSeasonCount, ...tmdb });
+        series, subseries, subsubseries, seasons, seasonCount: _mediaSeasonCount, ...tmdb });
     }
   } else {
     const draft = normalizeMediaItem({ id: newId(), title, type, year, genre, copies, status, notes, rating: mediaRating, links,
-      series, subseries, seasons, seasonCount: _mediaSeasonCount, ...tmdb });
+      series, subseries, subsubseries, seasons, seasonCount: _mediaSeasonCount, ...tmdb });
     const into = _mediaMergeInto === null ? -1 : mediaLibrary.findIndex(x => x.id === _mediaMergeInto);
     if (into !== -1) mediaLibrary[into] = mergeMediaRecords(mediaLibrary[into], [draft]);
     else mediaLibrary.push(draft);
@@ -1021,17 +1021,17 @@ function saveGameItem() {
   commitGameDlc();            // a name typed but not yet Entered still counts
   const dlc = _gameDlc.map(d => ({ name: d.name, owned: d.owned, ...(d.via ? { via: d.via } : {}) }));
   const status    = document.querySelector('input[name="g-status"]:checked')?.value || 'want';
-  const { series, subseries } = readSeriesForm('g', 'games', gameEditingId);
+  const { series, subseries, subsubseries } = readSeriesForm('g', 'games', gameEditingId);
 
   if (gameEditingId !== null) {
     const i = videoGames.findIndex(x => x.id === gameEditingId);
     if (i !== -1) {
       // platform/formats are spread in from the stored record when it predates
       // the list; normalizeVideoGame drops them once `platforms` is present.
-      videoGames[i] = normalizeVideoGame({ ...videoGames[i], ...renamedBlurb(videoGames[i], title), title, copies, dlc, year, genre, status, notes, coverUrl, rating: gameRating, links, series, subseries });
+      videoGames[i] = normalizeVideoGame({ ...videoGames[i], ...renamedBlurb(videoGames[i], title), title, copies, dlc, year, genre, status, notes, coverUrl, rating: gameRating, links, series, subseries, subsubseries });
     }
   } else {
-    const draft = normalizeVideoGame({ id: newId(), title, copies, dlc, year, genre, status, notes, coverUrl, rating: gameRating, links, series, subseries });
+    const draft = normalizeVideoGame({ id: newId(), title, copies, dlc, year, genre, status, notes, coverUrl, rating: gameRating, links, series, subseries, subsubseries });
     const into = _gameMergeInto === null ? -1 : videoGames.findIndex(x => x.id === _gameMergeInto);
     if (into !== -1) videoGames[into] = mergeRecords('games', videoGames[into], [draft]);
     else {
