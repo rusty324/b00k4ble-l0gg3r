@@ -125,11 +125,9 @@ function dupSummary(kind, r) {
   return bits.filter(Boolean).map(String).join(' · ');
 }
 
-function dupRow(kind, r, s, g) {
+function dupRow(kind, r, s) {
   const why = s && s.why.length ? ` · ${s.why.join(', ')}` : '';
   return `<div class="dup-row">
-      <input type="checkbox" class="dup-check" data-kind="${kind}" data-id="${r.id}" data-g="${g}"${_dupSel.has(`${kind}:${r.id}`) ? ' checked' : ''}
-        aria-label="Select ${esc(r.title || 'Untitled')}" onclick="dupPick(event)">
       <div class="dup-row-text">
         <div class="missing-name">${esc(r.title || 'Untitled')}</div>
         ${s ? `<div class="dup-score" data-score="${s.score}"><span class="dup-pct ${s.score === 100 ? 'exact' : s.score >= 85 ? 'high' : 'low'}">${s.score}%</span>${esc(why)}</div>` : ''}
@@ -142,14 +140,15 @@ function dupRow(kind, r, s, g) {
     </div>`;
 }
 
-// ─── Selecting several entries ────────────────────────────────────────
-// Ticks live in the list; _dupSel ("kind:id") only carries them across a
-// redraw (the similarity filter, cancelling a merge).
+// ─── Selecting several groups ─────────────────────────────────────────
+// A tick per group of duplicates. They live in the list; _dupSel
+// ("kind:id,id,…") only carries them across a redraw (the similarity
+// filter, cancelling a merge).
 let _dupSel = new Set(), _dupAnchor = null;
 const dupChecks = () => [...document.querySelectorAll('#dupesBody .dup-check')];
 
-// Shift-click ticks (or unticks) everything listed between the last click
-// and this one — across groups too.
+// Shift-click ticks (or unticks) every group listed between the last click
+// and this one.
 function dupPick(e) {
   const cb = e.target, all = dupChecks();
   if (e.shiftKey && _dupAnchor && _dupAnchor !== cb && all.includes(_dupAnchor)) {
@@ -160,7 +159,7 @@ function dupPick(e) {
   paintDupSel();
 }
 
-// Tick everything between the first and last ticked entries in list order.
+// Tick every group between the first and last ticked ones in list order.
 function dupSelectBetween() {
   const all = dupChecks(), on = all.map((c, i) => (c.checked ? i : -1)).filter(i => i >= 0);
   if (on.length < 2) return;
@@ -170,73 +169,45 @@ function dupSelectBetween() {
 
 function dupSelectAll(on) { dupChecks().forEach(c => { c.checked = on; }); paintDupSel(); }
 
-// The ticked entries as groups: [{ kind, g, ids }] in list order.
+// The ticked groups, in list order: [{ kind, ids }].
 function dupSelection() {
-  const out = new Map();
-  for (const c of dupChecks().filter(c => c.checked)) {
-    if (!out.has(c.dataset.g)) out.set(c.dataset.g, { kind: c.dataset.kind, g: c.dataset.g, ids: [] });
-    out.get(c.dataset.g).ids.push(Number(c.dataset.id));
-  }
-  return [...out.values()];
+  return dupChecks().filter(c => c.checked).map(c => ({ kind: c.dataset.kind, ids: c.dataset.ids.split(',').map(Number) }));
 }
 
 function paintDupSel() {
-  _dupSel = new Set(dupChecks().filter(c => c.checked).map(c => `${c.dataset.kind}:${c.dataset.id}`));
+  _dupSel = new Set(dupChecks().filter(c => c.checked).map(c => `${c.dataset.kind}:${c.dataset.ids}`));
   const bar = document.getElementById('dupBar');
   if (!bar) return;
-  const sel = dupSelection(), n = _dupSel.size;
-  const mergeable = sel.filter(g => g.kind !== 'wishlist' && g.ids.length > 1);
-  const pairs = sel.filter(g => g.ids.length > 1);
-  const total = dupChecks().length;
-  bar.innerHTML = `<span class="dup-bar-count" id="dupCount">${n} selected</span>
+  const n = _dupSel.size, total = dupChecks().length;
+  const mergeable = dupSelection().some(g => g.kind !== 'wishlist');
+  bar.innerHTML = `<span class="dup-bar-count" id="dupCount">${n} group${n === 1 ? '' : 's'} selected</span>
     <button type="button" class="btn btn-sm" id="dupAll" onclick="dupSelectAll(${n < total})">${n < total ? 'Select all' : 'Clear'}</button>
-    ${n ? `<button type="button" class="btn btn-sm" onclick="dupSelectBetween()"${n < 2 ? ' disabled' : ''}>Select between</button>` : ''}
-    <button type="button" class="btn btn-sm btn-primary" id="dupMergeSel" onclick="mergeSelectedDups()"${mergeable.length ? '' : ' disabled'}>Merge selected</button>
-    <button type="button" class="btn btn-sm" id="dupNotSel" onclick="notDuplicatesSelected()"${pairs.length ? '' : ' disabled'}>Not duplicates</button>
-    <button type="button" class="btn btn-sm btn-danger" id="dupDelSel" onclick="deleteSelectedDups()"${n ? '' : ' disabled'}>Delete selected</button>`;
+    <button type="button" class="btn btn-sm" id="dupBetween" onclick="dupSelectBetween()"${n < 2 ? ' disabled' : ''}>Select between</button>
+    <button type="button" class="btn btn-sm btn-primary" id="dupMergeSel" onclick="mergeSelectedDups()"${mergeable ? '' : ' disabled'}>Merge selected</button>
+    <button type="button" class="btn btn-sm" id="dupNotSel" onclick="notDuplicatesSelected()"${n ? '' : ' disabled'}>Not duplicates</button>`;
 }
 
-// Entries ticked within the same group are merged into one title per group;
-// one group opens the usual dialog, several are merged with its defaults.
+// Each ticked group becomes one title. One group opens the usual dialog;
+// several are merged with its defaults after a single confirm.
 function mergeSelectedDups() {
-  const groups = dupSelection().filter(g => g.kind !== 'wishlist' && g.ids.length > 1);
+  const groups = dupSelection().filter(g => g.kind !== 'wishlist');
   if (!groups.length) return;
   if (groups.length === 1) { _dupSel = new Set(); return openMergeDialog(groups[0].kind, groups[0].ids); }
   const count = groups.reduce((n, g) => n + g.ids.length, 0);
-  if (!confirm(`Merge the ${count} ticked entries into ${groups.length} titles (one per group of duplicates)? Each keeps its best-filled entry.`)) return;
-  const titles = groups.map(g => applyMerge(g.kind, mergeRecs(g.kind, g.ids)));
+  if (!confirm(`Merge the ${groups.length} ticked groups (${count} entries) into ${groups.length} titles? Each keeps its best-filled entry.`)) return;
+  groups.forEach(g => applyMerge(g.kind, mergeRecs(g.kind, g.ids)));
   _dupSel = new Set();
   renderPage();
-  flashBanner(`Merged ${count} entries into ${titles.filter(Boolean).length} titles.`, true);
+  flashBanner(`Merged ${count} entries into ${groups.length} titles.`, true);
   openDuplicates();
 }
 
 function notDuplicatesSelected() {
-  const groups = dupSelection().filter(g => g.ids.length > 1);
+  const groups = dupSelection();
   if (!groups.length) return;
   _dupSel = new Set();
   groups.forEach(g => markNotDuplicates(g.kind, g.ids, true));
-  groups.map(g => g.kind).filter((k, i, a) => a.indexOf(k) === i).forEach(k => DUP_KINDS.find(d => d.kind === k).save());
-  openDuplicates();
-}
-
-function deleteSelectedDups() {
-  const groups = dupSelection();
-  const count = groups.reduce((n, g) => n + g.ids.length, 0);
-  if (!count || !confirm(`Delete the ${count} ticked entr${count === 1 ? 'y' : 'ies'}?`)) return;
-  for (const { kind, ids } of groups) {
-    const drop = new Set(ids);
-    rememberUndo(kind, `Deleted ${ids.length} duplicate${ids.length === 1 ? '' : 's'}`, ids);
-    const keep = list => list.filter(r => !drop.has(r.id));
-    if (kind === 'books') books = keep(books);
-    else if (kind === 'media') mediaLibrary = keep(mediaLibrary);
-    else if (kind === 'games') videoGames = keep(videoGames);
-    else bookWishlist = keep(bookWishlist);
-    DUP_KINDS.find(d => d.kind === kind).save();
-  }
-  _dupSel = new Set();
-  renderPage();
-  flashBanner(`Deleted ${count} entr${count === 1 ? 'y' : 'ies'}.`, true);
+  [...new Set(groups.map(g => g.kind))].forEach(k => DUP_KINDS.find(d => d.kind === k).save());
   openDuplicates();
 }
 
@@ -258,13 +229,14 @@ function openDuplicates() {
     ${total ? `<p class="dupes-intro">${total} group${total === 1 ? '' : 's'} of entries that look like the same thing.
       Keep one and delete the rest, or say they are different.
       Each entry shows how alike it is to the closest other one in its group.
-      Tick entries to act on several at once; Shift-click a second tick, or use Select between, to take everything listed between two ticked entries.</p>
+      Tick groups to act on several at once; Shift-click a second tick, or use Select between, to take every group listed between two ticked groups.</p>
       <div class="dup-bar" id="dupBar"></div>` : ''}
     ${total ? sections.map(d => `
       <h3 class="dupes-kind">${d.title}</h3>
-      <div class="missing-list">${d.groups.map((g, gi) => `
+      <div class="missing-list">${d.groups.map(g => `
         <div class="missing-item dup-group">
-          ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id), `${d.kind}${gi}`)).join('')}
+          <label class="dup-pick"><input type="checkbox" class="dup-check" data-kind="${d.kind}" data-ids="${g.recs.map(r => r.id).join(',')}"${_dupSel.has(`${d.kind}:${g.recs.map(r => r.id).join(',')}`) ? ' checked' : ''} onclick="dupPick(event)"> <span>Select this group</span></label>
+          ${g.recs.map(r => dupRow(d.kind, r, g.best.get(r.id))).join('')}
           <div class="missing-actions">
             ${d.kind !== 'wishlist' ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMergeDialog('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Merge into one title</button>` : ''}
             <button type="button" class="btn btn-sm" onclick="markNotDuplicates('${d.kind}', ${jsArg(g.recs.map(r => r.id))})">Not duplicates</button>
