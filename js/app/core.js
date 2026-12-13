@@ -437,9 +437,13 @@ const seriesSpellings = (excludeId = null) =>
 // series orders the whole series; the one in the sub-series orders just it.
 const SERIES_KINDS = ['books', 'media', 'games'];
 const seriesText = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
-// One spelling per name, as seriesSpellings, for any kind and either field.
-const seriesSpellingsOf = (kind, field = 'series', excludeId = null) =>
-  preferredSpellings(collectionArray(kind).filter(r => r.id !== excludeId).map(r => splitSeries(r[field]).name));
+// One spelling per name, as seriesSpellings, for any kind. The series and
+// sub-series fields share one pool of names: a sub-series is offered in the
+// series box and the other way round, and either takes the library's
+// spelling of a name the other already uses ("Cosmere" typed as a sub-series).
+const seriesSpellingsOf = (kind, excludeId = null) =>
+  preferredSpellings(collectionArray(kind).filter(r => r.id !== excludeId)
+    .flatMap(r => [splitSeries(r.series).name, splitSeries(r.subseries).name]));
 // An anthology — a book collecting stories — lists them: `stories`, in
 // contents order, each { title, author?, series? }. The author is only kept
 // when it is the story's own to say (an anthology of many hands); the
