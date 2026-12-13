@@ -23,11 +23,11 @@ function fillSeriesForm(p, kind, rec) {
   if (p !== 'f') {
     const s = splitSeries(rec?.series);
     set(`${p}-series`, s.name); set(`${p}-seriesIndex`, s.number);
-    fillDatalist(`${p}-dl-series`, [...seriesSpellingsOf(kind, 'series').values()]);
+    fillDatalist(`${p}-dl-series`, [...seriesSpellingsOf(kind).values()]);
   }
   const sub = splitSeries(rec?.subseries);
   set(`${p}-subseries`, sub.name); set(`${p}-subseriesIndex`, sub.number);
-  fillDatalist(`${p}-dl-subseries`, [...seriesSpellingsOf(kind, 'subseries').values()]);
+  fillDatalist(`${p}-dl-subseries`, [...seriesSpellingsOf(kind).values()]);
 }
 
 function fillDatalist(id, names) {
@@ -36,17 +36,17 @@ function fillDatalist(id, names) {
 }
 
 // The library's spelling of a name, so "expanse" typed joins "The Expanse".
-function canonicalSeries(kind, field, name, excludeId = null) {
+function canonicalSeries(kind, name, excludeId = null) {
   if (!name) return '';
-  return seriesSpellingsOf(kind, field, excludeId).get(textKey(name)) || name;
+  return seriesSpellingsOf(kind, excludeId).get(textKey(name)) || name;
 }
 
 // -> { series, subseries } from the form. A sub-series needs a series.
 function readSeriesForm(p, kind, excludeId) {
   const val = id => (document.getElementById(id)?.value || '').trim();
-  const name = canonicalSeries(kind, 'series', val(`${p}-series`), excludeId);
+  const name = canonicalSeries(kind, val(`${p}-series`), excludeId);
   const series = joinSeries(name, val(`${p}-seriesIndex`));
-  const subName = canonicalSeries(kind, 'subseries', val(`${p}-subseries`), excludeId);
+  const subName = canonicalSeries(kind, val(`${p}-subseries`), excludeId);
   const subseries = series || p === 'f' ? joinSeries(subName, val(`${p}-subseriesIndex`)) : '';
   return { series, subseries };
 }
@@ -77,7 +77,7 @@ function openSeriesEditor(kind, ids) {
   const rows = [...members.map(r => r.id), ...picked.map(r => r.id).filter(id => !members.some(m => m.id === id))];
   _sed = { kind, rows, subs: new Map(rows.map(id => [id, splitSeries(arr.find(r => r.id === id).subseries).name])),
            out: new Set(), sel: new Set(picked.map(r => r.id)), mixed: keys.length > 1 };
-  const spell = seriesSpellingsOf(kind, 'series');
+  const spell = seriesSpellingsOf(kind);
   const name = keys.length === 1 ? spell.get(keys[0]) || splitSeries(members[0].series).name : '';
   const numbered = members.some(r => splitSeries(r.series).number) || !members.length;
   document.getElementById('seriesEdBody').innerHTML = `
@@ -87,7 +87,7 @@ function openSeriesEditor(kind, ids) {
     <input type="text" class="plain" id="sedName" list="sedSeriesList" placeholder="Series name" autocomplete="off" value="${esc(name)}"
            oninput="sedOfferRest()">
     <datalist id="sedSeriesList">${[...spell.values()].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <datalist id="sedSubList">${[...seriesSpellingsOf(kind, 'subseries').values()].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <datalist id="sedSubList">${[...seriesSpellingsOf(kind).values()].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div id="sedRest"></div>
     <label class="bulk-check"><input type="checkbox" id="sedNumber"${numbered ? ' checked' : ''} onchange="sedRenumber()">
       Number them in this order</label>
@@ -220,7 +220,7 @@ function saveSeriesEditor() {
   const { kind } = _sed;
   const typed = (document.getElementById('sedName')?.value || '').trim();
   if (_sed.rows.length && !typed) { document.getElementById('sedName').focus(); return; }
-  const name = canonicalSeries(kind, 'series', typed);
+  const name = canonicalSeries(kind, typed);
   const numbered = document.getElementById('sedNumber')?.checked;
   const plan = new Map(sedNumbers().map(n => [n.id, n]));
   const arr = collectionArray(kind);
@@ -232,7 +232,7 @@ function saveSeriesEditor() {
     else if (plan.has(r.id)) {
       const p = plan.get(r.id);
       series = joinSeries(name, numbered ? p.series : splitSeries(r.series).number);
-      const subName = canonicalSeries(kind, 'subseries', p.sub);
+      const subName = canonicalSeries(kind, p.sub);
       subseries = joinSeries(subName, numbered ? p.subNumber : (textKey(subName) === textKey(splitSeries(r.subseries).name) ? splitSeries(r.subseries).number : ''));
     } else continue;
     if (seriesText(r.series) === series && seriesText(r.subseries) === subseries) continue;

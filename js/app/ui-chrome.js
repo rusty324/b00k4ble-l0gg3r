@@ -153,8 +153,8 @@ function populateDataLists() {
   document.getElementById('dl-authors').innerHTML =
     authors.map(a => `<option value="${esc(a)}">`).join('');
 
-  // One suggestion per series, however its apostrophes were typed.
-  const seriesNames = [...seriesSpellings().values()].sort();
+  // One suggestion per series or sub-series name, however its apostrophes were typed.
+  const seriesNames = [...seriesSpellingsOf('books').values()].sort();
 
   document.getElementById('dl-series').innerHTML =
     seriesNames.map(s => `<option value="${esc(s)}">`).join('');

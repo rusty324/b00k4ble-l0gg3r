@@ -167,8 +167,8 @@ function updateMediaStars(val) {
 // book still sticks.
 function canonicalSeriesName(name, excludeId) {
   if (!name) return name;
-  if (books.some(b => b.id !== excludeId && splitSeries(b.series).name === name)) return name;
-  return seriesSpellings(excludeId).get(seriesKey(name)) || name;
+  if (books.some(b => b.id !== excludeId && (splitSeries(b.series).name === name || splitSeries(b.subseries).name === name))) return name;
+  return seriesSpellingsOf('books', excludeId).get(seriesKey(name)) || name;
 }
 
 function saveBook() {
