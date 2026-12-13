@@ -387,9 +387,12 @@ label:has(> input[type="checkbox"]:focus):not(:hover) { outline: 2px solid var(-
 .dup-row + .dup-row { border-top: 1px solid var(--border); margin-top: 0.6rem; padding-top: 0.6rem; }
 /* Checkboxes are visually hidden app-wide (they live in chips); this one is the real thing. */
 input[type="checkbox"].dup-check { position: static; clip: auto; clip-path: none; overflow: visible; opacity: 1; width: 1.15rem; height: 1.15rem;
-  margin: 0.15rem 0 0; flex: 0 0 auto; align-self: flex-start; accent-color: var(--amber-600); cursor: pointer; }
+  margin: 0; flex: 0 0 auto; accent-color: var(--amber-600); cursor: pointer; }
 .dup-bar { position: sticky; top: -1.75rem; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: var(--surface);
   padding: 0.5rem 0; margin-top: 0.5rem; border-bottom: 1px solid var(--border); }
+.dup-bar .btn { flex: 0 0 auto; white-space: nowrap; }   /* the phone's .btn-primary { flex: 1; min-width: 0 } squashed Merge selected */
+.dup-bar .btn:disabled { opacity: 0.45; cursor: default; }
+.dup-pick { display: flex; align-items: center; gap: 0.5rem; font-size: 13px; color: var(--text-muted); margin-bottom: 0.6rem; cursor: pointer; }
 .dup-bar-count { font-size: 13px; color: var(--text-muted); margin-right: auto; }
 .dup-row-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .dup-row .missing-actions { margin-top: 0; }

@@ -12,7 +12,7 @@ const BOOKS = [
 
 (async () => {
   const browser = await launch();
-  const ctx = await browser.newContext({ viewport: { width: 900, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.route('**/fonts.g**', r => r.abort()); await ctx.route('**/data/*.json', r => r.abort());
   await ctx.route('**/api.github.com/**', r => r.abort());
   const page = await ctx.newPage(); page.setDefaultTimeout(5000); const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -24,54 +24,53 @@ const BOOKS = [
   }, BOOKS);
   await page.goto(BASE + '/index.html'); await page.waitForTimeout(700);
   const open = async () => { await page.evaluate(() => openDuplicates()); await page.waitForTimeout(150); };
-  const ticked = () => page.evaluate(() => [...document.querySelectorAll('.dup-check:checked')].map(c => Number(c.dataset.id) % 100));
+  const ticked = () => page.evaluate(() => [...document.querySelectorAll('.dup-check')].map((c, i) => (c.checked ? i : -1)).filter(i => i >= 0));
   const count = () => page.innerText('#dupCount');
-  const row = n => page.locator(`.dup-check[data-id="${1700000000000 + n}"]`);
+  const grp = i => page.locator('.dup-check').nth(i);
+  const titles = () => page.evaluate(() => books.map(b => b.title).sort().join());
 
   await open();
-  check('every entry has a tick box', await page.locator('.dup-check').count() === 8);
-  check('nothing is selected at first; Merge/Delete are off', await count() === '0 selected' &&
-    await page.locator('#dupMergeSel').isDisabled() && await page.locator('#dupDelSel').isDisabled());
+  check('each group of duplicates has a tick box, entries do not', await page.locator('.dup-check').count() === 4 && await page.locator('.dup-row input').count() === 0);
+  check('nothing ticked at first; Merge, Not duplicates and Select between are off', await count() === '0 groups selected' &&
+    await page.locator('#dupMergeSel').isDisabled() && await page.locator('#dupNotSel').isDisabled() && await page.locator('#dupBetween').isDisabled());
+  const w = await page.locator('#dupMergeSel').boundingBox();
+  check('the Merge selected button keeps its full width on a phone', w.width > 80, JSON.stringify(w));
 
   // ── range ──
-  await row(2).click();
-  await row(7).click({ modifiers: ['Shift'] });
-  check('Shift-click ticks everything listed between, across groups', JSON.stringify(await ticked()) === '[2,3,4,5,6,7]', JSON.stringify(await ticked()));
-  check('…and says how many', await count() === '6 selected');
-  await page.evaluate(() => dupSelectAll(false));
-  check('Clear unticks all', (await ticked()).length === 0);
-  await row(1).click(); await row(6).click();
-  await page.click('button:text-is("Select between")');
-  check('Select between fills from the first tick to the last', JSON.stringify(await ticked()) === '[1,2,3,4,5,6]', JSON.stringify(await ticked()));
+  await grp(0).click();
+  await grp(2).click({ modifiers: ['Shift'] });
+  check('Shift-click ticks every group listed between', JSON.stringify(await ticked()) === '[0,1,2]', JSON.stringify(await ticked()));
+  check('…and says how many', await count() === '3 groups selected');
+  await page.click('#dupAll'); check('Select all ticks the rest', (await ticked()).length === 4);
+  await page.click('#dupAll'); check('…then Clear unticks all', (await ticked()).length === 0);
+  await grp(1).click(); await grp(3).click();
+  await page.click('#dupBetween');
+  check('Select between fills from the first tick to the last', JSON.stringify(await ticked()) === '[1,2,3]', JSON.stringify(await ticked()));
 
   // ── one group: the usual dialog ──
-  await page.evaluate(() => dupSelectAll(false));
-  await row(1).click(); await row(2).click();
+  await page.click('#dupAll'); await page.click('#dupAll');
+  await grp(0).click();
   await page.click('#dupMergeSel'); await page.waitForTimeout(200);
   check('one ticked group opens the merge dialog', /Merge into one title/.test(await page.innerText('#dupesBody')));
   await page.click('#dupesBody .btn-primary:text-is("Merge")'); await page.waitForTimeout(300);
-  check('Dune is merged to one entry', await page.evaluate(() => books.filter(b => /dune/i.test(b.title)).length) === 1);
-  check('the list is back, selection cleared', await page.locator('.dup-check').count() === 6 && await count() === '0 selected');
+  check('that group is merged', await page.evaluate(() => books.length) === 7);
+  check('the list is back, selection cleared', await page.locator('.dup-check').count() === 3 && await count() === '0 groups selected');
 
-  // ── several groups: Merge selected in one go ──
-  await row(3).click(); await row(8).click({ modifiers: ['Shift'] });
+  // ── several groups at once ──
+  await grp(0).click(); await grp(2).click({ modifiers: ['Shift'] });
   await page.click('#dupMergeSel'); await page.waitForTimeout(300);
-  check('three groups merged at once', await page.evaluate(() => books.map(b => b.title).sort().join()) === 'Dune,Emma,Ubik,Zorba',
-    await page.evaluate(() => books.map(b => b.title).join()));
+  check('every ticked group merged in one go', await titles() === 'Dune,Emma,Ubik,Zorba', await titles());
   check('no duplicates remain', /No duplicates found/.test(await page.innerText('#dupesBody')));
   check('each merge is undoable', await page.evaluate(() => _undo.length) === 4);
 
-  // ── Not duplicates + Delete ──
+  // ── Not duplicates ──
   await page.evaluate(() => { books = [
     { id: 11, title: 'Emma', author: 'A', status: 'want', formats: ['ebook'] }, { id: 12, title: 'Emma', author: 'A', status: 'want', formats: ['ebook'] },
     { id: 13, title: 'Ubik', author: 'B', status: 'want', formats: ['ebook'] }, { id: 14, title: 'Ubik', author: 'B', status: 'want', formats: ['ebook'] }]; });
   await open();
-  await page.locator('.dup-check[data-id="11"]').click(); await page.locator('.dup-check[data-id="12"]').click();
+  await grp(0).click();
   await page.click('#dupNotSel'); await page.waitForTimeout(200);
-  check('Not duplicates on the ticked pair removes just that group', await page.locator('.dup-check').count() === 2);
-  await page.locator('.dup-check[data-id="14"]').click();
-  await page.click('#dupDelSel'); await page.waitForTimeout(300);
-  check('Delete selected removes the ticked entry', await page.evaluate(() => books.map(b => b.id).join()) === '11,12,13');
+  check('Not duplicates on a ticked group removes just that group', await page.locator('.dup-check').count() === 1 && await page.evaluate(() => books.length) === 4);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   const failed = finish(); await browser.close(); process.exit(failed ? 1 : 0);
 })().catch(crash);
