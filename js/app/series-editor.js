@@ -31,7 +31,46 @@ function fillSeriesForm(p, kind, rec) {
   const sub3 = splitSeries(rec?.subsubseries);
   set(`${p}-subsubseries`, sub3.name); set(`${p}-subsubseriesIndex`, sub3.number);
   fillDatalist(`${p}-dl-subsubseries`, [...seriesSpellingsOf(kind).values()]);
+  addSeriesMoves(p);
 }
+
+// ↑ ↓ on each level's row, to re-arrange the three: they swap what is typed
+// (name and number), since the level is the row's position. Added here so the
+// three forms share one piece of markup.
+const SERIES_LEVELS = ['series', 'subseries', 'subsubseries'];
+function addSeriesMoves(p) {
+  SERIES_LEVELS.forEach((lvl, i) => {
+    const row = document.getElementById(`${p}-${lvl}Index`)?.parentElement;
+    if (!row || row.querySelector('.series-moves')) return;
+    row.insertAdjacentHTML('beforeend', `<span class="series-moves">
+      <button type="button" class="btn btn-sm" data-series-move="${p}:${i}:-1" aria-label="Move ${lvl} up">↑</button>
+      <button type="button" class="btn btn-sm" data-series-move="${p}:${i}:1" aria-label="Move ${lvl} down">↓</button></span>`);
+  });
+  paintSeriesMoves(p);
+}
+// The first level has nothing above it, the last nothing below.
+function paintSeriesMoves(p) {
+  document.querySelectorAll(`[data-series-move^="${p}:"]`).forEach(b => {
+    const [, i, by] = b.dataset.seriesMove.split(':').map(Number);
+    b.disabled = i + by < 0 || i + by >= SERIES_LEVELS.length;
+  });
+}
+function swapSeriesLevels(p, i, by) {
+  const j = i + by;
+  if (j < 0 || j >= SERIES_LEVELS.length) return;
+  for (const suffix of ['', 'Index']) {
+    const a = document.getElementById(`${p}-${SERIES_LEVELS[i]}${suffix}`), b = document.getElementById(`${p}-${SERIES_LEVELS[j]}${suffix}`);
+    if (a && b) [a.value, b.value] = [b.value, a.value];
+  }
+  const row = document.getElementById(`${p}-${SERIES_LEVELS[j]}Index`)?.parentElement;
+  row?.querySelector(`[data-series-move="${p}:${j}:${by}"]`)?.focus();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-series-move]');
+  if (!b) return;
+  const [p, i, by] = b.dataset.seriesMove.split(':');
+  swapSeriesLevels(p, Number(i), Number(by));
+});
 
 function fillDatalist(id, names) {
   const dl = document.getElementById(id);

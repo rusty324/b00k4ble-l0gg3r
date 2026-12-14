@@ -47,6 +47,15 @@ const GAMES = [{ id: 1700000000201, title: 'Mass Effect', status: 'completed', s
   const cleared = await bookById(1);
   check('clearing the sub-series clears the sub-sub-series too', !cleared.subseries && !cleared.subsubseries, JSON.stringify(cleared));
 
+  // re-arranging the levels: ↑ ↓ swap name and number between rows
+  await page.evaluate(() => openEditModal(1700000000002)); await page.waitForTimeout(200);
+  check('first level has no ↑, last has no ↓', await page.isDisabled('[data-series-move="f:0:-1"]') && await page.isDisabled('[data-series-move="f:2:1"]') && !(await page.isDisabled('[data-series-move="f:0:1"]')));
+  await page.click('[data-series-move="f:0:1"]');
+  check('↓ on the series swaps it with the sub-series', await val('f-series') === 'Elantris Saga' && await val('f-seriesIndex') === '1' && await val('f-subseries') === 'Cosmere' && await val('f-subseriesIndex') === '5');
+  await page.click('[data-series-move="f:1:-1"]');
+  check('↑ swaps it back', await val('f-series') === 'Cosmere' && await val('f-subseries') === 'Elantris Saga');
+  await page.evaluate(() => closeModal?.());
+
   await page.evaluate(() => openMediaModal(1700000000101)); await page.waitForTimeout(200);
   check('movie form fills the third level', await val('m-subsubseries') === 'Tony');
   await page.fill('#m-subsubseries', 'Tony Stark'); await page.evaluate(() => saveMedia && document.querySelector('#mediaModal .btn-primary')?.click()); await page.waitForTimeout(300);
