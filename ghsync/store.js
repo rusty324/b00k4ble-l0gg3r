@@ -308,8 +308,12 @@ export function createStore(opts) {
       // what a write must be reconciled with. The merge only ever ADDS to what
       // the repo has (a deletion is a tombstone), so no write can shrink it.
       // If the repo already has everything, nothing is sent.
+      // What the repo held before this write, for the push log: unknown for a
+      // rewrite, which does not read first.
+      let before;
       if (collection && !opts.rewrite) {
         const m = await mergeRemote(path, collection);
+        before = m.remote ?? [];
         if (m.inSync) {
           cache.clearDirty(path);
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
@@ -322,11 +326,13 @@ export function createStore(opts) {
           const sha = await client.putFile(path, content, cache.getSha(path), `Update ${path}`);
           cache.setSha(path, sha);
           cache.clearDirty(path);
+          logPush(path, collection, before, cache.getData(path), !!opts.rewrite);
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
           return;
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e;
-          await mergeRemote(path, collection);
+          const m = await mergeRemote(path, collection);
+          before = m.remote ?? [];
         }
       }
       throw new Error(`Gave up pushing ${path} after repeated conflicts`);
@@ -341,6 +347,99 @@ export function createStore(opts) {
       if (e instanceof AuthError || e instanceof NotFoundError || e instanceof SyntaxError || e?.name === 'ShapeError') setStatus('error', e);
       else setStatus('pending', e); // network or transient: stays queued
     }
+  }
+
+  // ---------- push log ----------
+  // A short record, kept on this device only, of every write it made to the
+  // data repo: when, which file, and how many records that write added,
+  // changed and removed compared with what the repo held just before. It is
+  // what tells, after the fact, which device shrank or reverted a library —
+  // and it survives disconnect() on purpose, since that is when it is wanted.
+  // A tombstone counts as removed; a record coming back from one as added.
+  const LOG_KEY = `${appId}.pushlog`;
+  const LOG_MAX = 100;
+
+  function pushLog() {
+    try {
+      const l = JSON.parse(localStorage.getItem(LOG_KEY));
+      return Array.isArray(l) ? l : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function clearPushLog() {
+    localStorage.removeItem(LOG_KEY);
+  }
+
+  // Live records by id. null when a record has no id to match it by.
+  function liveById(list) {
+    const m = new Map();
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || typeof r !== 'object' || r.id == null) return null;
+      if (!r.deleted) m.set(r.id, JSON.stringify(r));
+    }
+    return m;
+  }
+
+  // -> { added, changed, removed, before, after }; counts are null when the
+  // repo's previous content is unknown (a rewrite) or records lack ids.
+  function diffCounts(before, after) {
+    const b = before === undefined ? null : liveById(before);
+    const a = liveById(after);
+    const out = { added: null, changed: null, removed: null, before: b ? b.size : null, after: a ? a.size : null };
+    if (!a || !b) return out;
+    out.added = 0; out.changed = 0; out.removed = 0;
+    for (const [id, json] of a) {
+      if (!b.has(id)) out.added++;
+      else if (b.get(id) !== json) out.changed++;
+    }
+    for (const id of b.keys()) if (!a.has(id)) out.removed++;
+    return out;
+  }
+
+  function logPush(path, collection, before, after, rewrite) {
+    const entry = { at: Date.now(), path, collection: collection || null, ...diffCounts(before, after) };
+    if (rewrite) entry.rewrite = true;
+    const log = [entry, ...pushLog()].slice(0, LOG_MAX);
+    try {
+      localStorage.setItem(LOG_KEY, JSON.stringify(log));
+    } catch {
+      // Storage is full: the log is a diagnostic, never worth failing a push for.
+    }
+  }
+
+  // ---------- history (the data repo's own commits) ----------
+  // Every push is a commit, so the repo already holds every version of every
+  // file. These read it; putting an old version back is the app's job, since
+  // only the app knows how its records combine (see js/app/sync-history.js).
+
+  // -> [{ sha, date, message }], newest first.
+  async function history(collection, perPage = 30) {
+    const path = files[collection];
+    if (!path) throw new Error(`Unknown collection ${collection}`);
+    return client.listCommits(path, perPage);
+  }
+
+  // The collection's records as they were at commit `ref`, decrypted with the
+  // current password. Throws when the file did not exist then, is not a list,
+  // or is encrypted with a password this device does not have.
+  async function readVersion(collection, ref) {
+    const path = files[collection];
+    if (!path) throw new Error(`Unknown collection ${collection}`);
+    const f = await client.getFile(path, ref);
+    // deserializeFile() records whether the path is locked; an old version
+    // says nothing about the live file, so its lock state is put back.
+    const wasLocked = lockedPaths.has(path);
+    const res = await deserializeFile(path, JSON.parse(f.content));
+    if (wasLocked) lockedPaths.add(path); else lockedPaths.delete(path);
+    if (res.locked) {
+      throw new Error('That version is encrypted with a password this device does not have.');
+    }
+    if (res.data == null) return [];
+    if (!Array.isArray(res.data)) throw new Error(`${path} at that version isn't a list of records.`);
+    const fn = migrate[collection];
+    return fn ? res.data.map(fn) : res.data;
   }
 
   // -> 'held', 'merge' (nothing to decide), or 'usual': a file that is
@@ -647,6 +746,8 @@ export function createStore(opts) {
     // sync
     refresh, flushQueue, rewriteEncryptedFiles, pushAllData, init, disconnect,
     pendingResolutions, resolve,
+    // history
+    pushLog, clearPushLog, history, readVersion,
     // escape hatches for app-owned paths
     client, cache, readFile, writeFile, refreshDir, push,
     serializeFile, deserializeFile, isEncryptedPath,
