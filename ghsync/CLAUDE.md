@@ -214,6 +214,14 @@ the PUT body.
   repo has survives unless this device's list carries its tombstone, whatever
   this device's sha, shadow or queue say. If the repo already has everything,
   nothing is sent. (`rewrite: true` — re-encrypting, seeding — skips the read.)
+- **Edits reverted by a merge** — two live copies of one id combine field by
+  field in `mergeFields()`: a record's `_ts: { field: ms }` says when each
+  field was last edited, and the later stamp has the field. Unstamped fields
+  and ties go to this device's copy, the whole-record rule from before, so
+  data written before stamps existed merges exactly as it did. The app owns
+  the stamps (`js/app/state.js` `stampChanges`, key `fieldStamps`): it stamps
+  only the fields a save changed, never derived data such as found covers,
+  and strips `_ts` from what it applies.
 - **Undone deletions** — a live record with `restoredAt` later than a
   tombstone's `deletedAt` beats it in `mergeRemote()` (and an older tombstone
   loses to it); a newer delete wins again. The app owns that field
