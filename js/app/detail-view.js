@@ -35,6 +35,7 @@ function addedFact(id) {
 function detailBook(b) {
   const status = statusLabel('books', b.status);
   return {
+    series: seriesPanel(b),
     cover: b.coverUrl || (_coverCache[b.id] && !['none', 'pending'].includes(_coverCache[b.id]) ? _coverCache[b.id] : ''),
     title: b.title, sub: b.author,
     badges: `<span class="badge ${statusClass('books', b.status)}">${esc(status)}</span>${detailStars(b.rating)}`,
@@ -117,6 +118,29 @@ function detailGame(g) {
   };
 }
 
+// The mockup's Series panel: where the book sits (Cosmere › Mistborn › Era 2 › #1),
+// every volume beside it as number tiles with this one ringed, and what to read next.
+function seriesPanel(b) {
+  const levels = [b.series, b.subseries, b.subsubseries].map(splitSeries).filter(l => l.name);
+  if (!levels.length) return '';
+  const subName = splitSeries(b.subseries).name;
+  const top = seriesKey(levels[0].name);
+  const numOf = subName ? (x => splitSeries(x.subseries).number) : (x => splitSeries(x.series).number);
+  const first = x => { const n = seriesNumbers(numOf(x)); return n.length ? Math.min(...n) : Infinity; };
+  const sibs = books.filter(x => seriesKey(splitSeries(x.series).name) === top &&
+    (!subName || seriesKey(splitSeries(x.subseries).name) === seriesKey(subName)))
+    .sort((a, c) => first(a) - first(c) || titleSortKey(a.title).localeCompare(titleSortKey(c.title)));
+  const num = levels[levels.length - 1].number;
+  const crumb = levels.map(l => esc(l.name)).join(' › ') + (num ? ` › <strong>#${esc(num)}</strong>` : '');
+  const next = nextUnread(sibs, b);
+  const dupes = dupIds(sibs, numOf);
+  return `<section class="detail-series" aria-label="Series">
+      <div class="detail-series-head"><h3>Series</h3><div class="detail-crumb">${crumb}</div></div>
+      ${sibs.length > 1 ? `<div class="vol-chips">${sibs.map(x => volumeChip(x, !!subName, dupes, x.id === b.id)).join('')}</div>` : ''}
+      ${sibs.length > 1 ? `<div class="detail-next">${next ? `Next: ${esc(next.title)}` : 'Nothing left to read here'}</div>` : ''}
+    </section>`;
+}
+
 const DETAIL = {
   books: { build: detailBook,  edit: id => openEditModal(id),  del: id => deleteBook(id) },
   media: { build: detailMedia, edit: id => openMediaModal(id), del: id => deleteMediaItem(id) },
@@ -141,6 +165,7 @@ function openDetail(kind, id) {
       </div>
     </div>
     <div class="detail-section detail-blurb" id="detailBlurb"></div>
+    ${d.series || ''}
     ${d.facts ? `<dl class="detail-facts">${d.facts}</dl>` : ''}
     ${(d.genre || []).length ? `<div class="detail-section"><div class="detail-label">Genre</div>
       <div class="book-tags">${d.genre.map(x => `<span class="badge badge-tag">${esc(x)}</span>`).join('')}</div></div>` : ''}
