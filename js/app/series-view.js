@@ -31,7 +31,7 @@ const isWholeOwned = b => seriesNumbers(splitSeries(b.series).number).some(n => 
 // ─── grouping ─────────────────────────────────────────────────────────
 // -> [{ kind: 'series' | 'book', key, name, members, ... }] in the sort's order.
 function seriesEntries(filtered, sort) {
-  const cacheKey = `${_filteredCacheKey}|${sort}`;
+  const cacheKey = `${_filteredCacheKey}|${sort}|${_universe}`;
   if (_seriesCache.key === cacheKey) return _seriesCache.entries;
   const spell = seriesSpellings();
   const status = seriesStatusByKey();
@@ -278,19 +278,21 @@ const SERIES_LEGEND = `<div class="series-legend" aria-hidden="true">
   <span><i class="lg lg-fix"></i>Needs fixing</span><span>P physical · E ebook · A audiobook</span></div>`;
 
 // ─── render (called by render() in Series mode) ───────────────────────
-function renderSeriesView(filtered, sort, grid) {
+function renderSeriesView(all, sort, grid) {
+  const filtered = all.filter(inUniverse);
+  paintSeriesSide();
   const entries = seriesEntries(filtered, sort);
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
   const page = entries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   const summary = document.getElementById('booksSummary');
   if (summary) {
-    const n = entries.length.toLocaleString(), shown = filtered.length.toLocaleString(), all = books.length.toLocaleString();
-    summary.innerHTML = `<strong>${n} ${entries.length === 1 ? 'entry' : 'entries'}</strong> · ${filtered.length === books.length ? `${all} books` : `${shown} of ${all} books`}`;
+    const n = entries.length.toLocaleString(), shown = filtered.length.toLocaleString(), allN = books.length.toLocaleString();
+    summary.innerHTML = `<strong>${n} ${entries.length === 1 ? 'entry' : 'entries'}</strong> · ${filtered.length === books.length ? `${allN} books` : `${shown} of ${allN} books`}`;
     summary.hidden = false;
   }
   grid.className = 'series-list';
-  grid.innerHTML = SERIES_LEGEND + page.map(seriesRow).join('');
+  grid.innerHTML = SERIES_LEGEND + (page.length ? page.map(seriesRow).join('') : '<p class="series-none">Nothing in this group matches the filters.</p>');
   const obs = getCoverObserver();
   grid.querySelectorAll('[data-book-id]').forEach(el => obs.observe(el));
   renderPagination(entries.length, totalPages);
@@ -472,3 +474,138 @@ window.addEventListener('keydown', ev => {
       document.getElementById('modal')?.classList.contains('open')) return;
   closeSeriesSheet();
 }, true);
+
+
+// ─── universe sidebar ─────────────────────────────────────────────────
+// Series are grouped into "universes" by the part of their name before a
+// colon or bracket, so "Star Wars: Legends", "Star Wars" and "Star Wars
+// (Unsorted)" sit under one "Star Wars". A group is a universe when it holds
+// more than one series or any sub-series; every other series is under "Other
+// series". The counts are the whole library; the filters narrow the list.
+let _universe = 'all';          // 'all' | 'none' | 'other' | 'u:<key>'
+let _uniCache = { at: -1, data: null };
+const uniBase = name => name.split(/\s*[:(]/)[0].trim() || name;
+
+function seriesUniverses() {
+  if (_uniCache.at === _booksMutation && _uniCache.data) return _uniCache.data;
+  const spell = seriesSpellings();
+  const groups = new Map();
+  let none = 0;
+  for (const b of books) {
+    const name = splitSeries(b.series).name;
+    if (!name) { none++; continue; }
+    const k = seriesKey(uniBase(name));
+    if (!groups.has(k)) groups.set(k, { key: 'u:' + k, base: uniBase(name), names: new Set(), count: 0, subs: false });
+    const g = groups.get(k);
+    g.names.add(seriesKey(name)); g.count++;
+    if (splitSeries(b.subseries).name) g.subs = true;
+  }
+  const list = [], byKey = new Map();
+  let other = 0;
+  for (const g of groups.values()) {
+    if (g.names.size > 1 || g.subs) {
+      const only = g.names.size === 1 ? [...g.names][0] : '';
+      list.push({ key: g.key, label: (only && spell.get(only)) || g.base, count: g.count });
+      g.names.forEach(n => byKey.set(n, g.key));
+    } else { other += g.count; g.names.forEach(n => byKey.set(n, 'other')); }
+  }
+  list.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  _uniCache = { at: _booksMutation, data: { list, byKey, other, none } };
+  return _uniCache.data;
+}
+
+function inUniverse(b) {
+  if (_universe === 'all') return true;
+  const name = splitSeries(b.series).name;
+  if (_universe === 'none') return !name;
+  return !!name && seriesUniverses().byKey.get(seriesKey(name)) === _universe;
+}
+
+// ─── data checks ──────────────────────────────────────────────────────
+// Problems the Series view can see in the library itself. Each names a
+// series, so a tap jumps to it. Cached per change of the library.
+let _checkCache = { at: -1, list: [] };
+function dataChecks() {
+  if (_checkCache.at === _booksMutation) return _checkCache.list;
+  const spell = seriesSpellings();
+  const nm = k => spell.get(k) || k;
+  const out = [];
+  // 1. two books on one number, at each level of the hierarchy
+  const slots = new Map();
+  const put = (label, key, num, b) => {
+    seriesNumbers(num).forEach(n => { const id = `${label}#${n}`; if (!slots.has(id)) slots.set(id, { label, key, n, ids: [] }); slots.get(id).ids.push(b.id); });
+  };
+  for (const b of books) {
+    const s = splitSeries(b.series), u = splitSeries(b.subseries), v = splitSeries(b.subsubseries);
+    if (!s.name) continue;
+    const sk = seriesKey(s.name);
+    if (s.number) put(nm(sk), sk, s.number, b);
+    if (u.name && u.number) put(`${nm(sk)} › ${u.name}`, sk, u.number, b);
+    if (u.name && v.name && v.number) put(`${nm(sk)} › ${u.name} › ${v.name}`, sk, v.number, b);
+  }
+  for (const c of slots.values()) if (c.ids.length > 1)
+    out.push({ kind: 'collision', key: c.key, text: `${c.label} #${c.n} is used by ${c.ids.length === 2 ? 'two' : c.ids.length} books.` });
+  // 2. a parent with sub-series and only a few of its numbers set: false gaps
+  const parents = new Map();
+  for (const b of books) {
+    const s = splitSeries(b.series); if (!s.name) continue;
+    const k = seriesKey(s.name);
+    if (!parents.has(k)) parents.set(k, { subs: false, nums: new Set() });
+    const p = parents.get(k);
+    if (splitSeries(b.subseries).name) p.subs = true;
+    seriesNumbers(s.number).filter(n => Number.isInteger(n) && n >= 1).forEach(n => p.nums.add(n));
+  }
+  for (const [k, p] of parents) {
+    const max = p.nums.size ? Math.max(...p.nums) : 0;
+    if (p.subs && p.nums.size >= 2 && p.nums.size < max / 2)
+      out.push({ kind: 'sparse', key: k, text: `${nm(k)} has ${p.nums.size} numbered books out of #1–${max}, so its gaps are not real. Clear the numbers on the series and keep them on the sub-series.` });
+  }
+  // 3. one name used as a series on some books and a sub-series on others
+  const topKeys = new Map(), subKeys = new Map();
+  for (const b of books) {
+    const s = splitSeries(b.series).name, u = splitSeries(b.subseries).name;
+    if (s) topKeys.set(seriesKey(s), (topKeys.get(seriesKey(s)) || 0) + 1);
+    if (u) { const k = seriesKey(u); if (!subKeys.has(k)) subKeys.set(k, { n: 0, parents: new Set(), name: u }); const e = subKeys.get(k); e.n++; e.parents.add(nm(seriesKey(s))); }
+  }
+  for (const [k, e] of subKeys) if (topKeys.has(k) && ![...e.parents].some(p => seriesKey(p) === k))
+    out.push({ kind: 'split', key: k, text: `${e.name} is a series on ${topKeys.get(k)} book${topKeys.get(k) === 1 ? '' : 's'} and a sub-series of ${[...e.parents].join(', ')} on ${e.n}. Merge them.` });
+  _checkCache = { at: _booksMutation, list: out };
+  return out;
+}
+
+function paintSeriesSide() {
+  const side = document.getElementById('seriesSide');
+  if (!side) return;
+  const u = seriesUniverses(), checks = dataChecks();
+  const item = (key, label, count) => `<button type="button" class="side-item${_universe === key ? ' on' : ''}" data-universe="${esc(key)}" aria-pressed="${_universe === key}"><span>${esc(label)}</span><span class="side-count">${count.toLocaleString()}</span></button>`;
+  const SHOW = 5;
+  const row = c => `<li><button type="button" class="check-item" data-check-series="${esc(c.key)}">${esc(c.text)}</button></li>`;
+  side.hidden = false;
+  side.innerHTML = `
+    <nav class="side-nav" aria-label="Universe"><div class="side-head">Universe</div>
+      ${item('all', 'All books', books.length)}${u.list.map(x => item(x.key, x.label, x.count)).join('')}
+      ${u.other ? item('other', 'Other series', u.other) : ''}${u.none ? item('none', 'No series', u.none) : ''}
+    </nav>
+    <details class="side-checks"${checks.length && !phoneWidth() ? ' open' : ''}>
+      <summary>Data checks · ${checks.length}</summary>
+      ${checks.length ? `<ul>${checks.slice(0, SHOW).map(row).join('')}</ul>
+        ${checks.length > SHOW ? `<details class="side-more"><summary>${checks.length - SHOW} more</summary><ul>${checks.slice(SHOW).map(row).join('')}</ul></details>` : ''}`
+        : '<p class="side-ok">Nothing to fix. Numbers are unique and sub-series are consistent.</p>'}
+    </details>`;
+}
+
+document.addEventListener('click', ev => {
+  const t = ev.target; if (!t.closest) return;
+  const uni = t.closest('[data-universe]');
+  if (uni) { _universe = uni.dataset.universe; currentPage = 1; render(); return; }
+  const chk = t.closest('[data-check-series]');
+  if (chk) {
+    const k = chk.dataset.checkSeries;
+    _universe = seriesUniverses().byKey.get(k) || 'all';
+    currentPage = 1;
+    if (!phoneWidth()) _openSeries.add(k);
+    render();
+    const row = document.querySelector(`[data-series-toggle="${CSS.escape(k)}"]`);
+    if (row) { row.closest('.series-block')?.scrollIntoView({ block: 'start' }); if (phoneWidth()) toggleSeries(k); }
+  }
+});
