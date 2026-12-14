@@ -71,33 +71,29 @@ const titles = page => page.evaluate(() => books.map(b => b.title).sort().join('
   await B.waitForTimeout(500);
   check('and the other page drops it too', await titles(B) === 'B1,B3,B4,B5,B6,B7', await titles(B));
 
-  // ── The backstop: a save that silently loses entries is held ────────
+  // ── The backstop: whatever state this device is in, a write only adds ──
+  // The sha says only what this device believes; the repo's content is what a
+  // write is reconciled with. Break every belief at once: the app's list cut
+  // to two entries, the sha current, nothing recorded as deleted.
   puts = [];
-  const res = await A.evaluate(async () => {
-    try { await ghStore.save('books', syncSnapshot('books').slice(0, 2)); return 'sent'; }
-    catch (e) { return e.name; }
+  await A.evaluate(async () => {
+    books = books.slice(0, 2); _base.books.raw = null;   // damaged / stale in every way
+    await ghStore.save('books', syncSnapshot('books'));
   });
-  check('a save missing entries with no deletion recorded is refused', res === 'ShrinkGuardError', res);
-  check('nothing was uploaded', puts.length === 0 && remoteTitles() === 'B1,B3,B4,B5,B6,B7', remoteTitles());
-  const stat = await A.evaluate(() => ghStore.syncStatus());
-  check('the status says why', stat.status === 'error' && stat.error.name === 'ShrinkGuardError', J(stat.status));
+  await A.waitForTimeout(1500);
+  check('a save from a damaged copy cannot remove entries from the repo', remoteTitles() === 'B1,B3,B4,B5,B6,B7', remoteTitles());
+  check('and the page gets the entries back', await titles(A) === 'B1,B3,B4,B5,B6,B7', await titles(A));
 
-  await A.evaluate(() => openSyncModal());
-  check('the panel offers the repo\'s copy', await A.locator('#ghUseRepo').count() === 1);
-  await A.click('#ghUseRepo'); await A.waitForTimeout(1500);
-  check('using it restores the full list on this device', await titles(A) === 'B1,B3,B4,B5,B6,B7', await titles(A));
-  check('and the status clears', (await A.evaluate(() => ghStore.syncStatus())).status === 'ok');
+  // A repo that already has everything is left alone.
+  puts = [];
+  await A.evaluate(() => ghStore.flushQueue()); await A.evaluate(async () => { ghStore.cache.markDirty(ghStore.files.books); await ghStore.push(ghStore.files.books, 'books'); });
+  check('nothing is sent when the repo already has it all', puts.length === 0, String(puts.length));
+  check('and the status is clean', (await A.evaluate(() => ghStore.syncStatus())).status === 'ok');
 
-  // Deleting several at once is NOT a loss: each leaves a tombstone.
+  // Deleting several at once still works: each leaves a tombstone.
   await A.evaluate(() => { books = books.slice(3); save(); });
   await A.waitForTimeout(1200);
-  check('a deliberate bulk delete is not blocked', remoteTitles() === 'B5,B6,B7', remoteTitles());
-
-  // Forcing it through.
-  const forced = await A.evaluate(async () => {
-    await ghStore.save('books', syncSnapshot('books').slice(0, 1), { force: true }); return ghStore.syncStatus().status;
-  });
-  check('"upload anyway" sends it', forced === 'ok' && JSON.parse(remote['data/books.json'].text).filter(r => !r.deleted).length === 1, forced);
+  check('a deliberate bulk delete goes through', remoteTitles() === 'B5,B6,B7', remoteTitles());
 
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   const failed = finish(); await browser.close(); process.exit(failed ? 1 : 0);

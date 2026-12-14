@@ -39,20 +39,6 @@ export class ResolutionNeededError extends Error {
   }
 }
 
-// A save that would drop records the repo is known to have, with no deletion
-// recorded for them. Every deliberate removal leaves a tombstone, so records
-// that are simply missing mean this device's copy is out of date (or damaged),
-// and sending it would shrink everyone's library. Held rather than sent.
-export const UNEXPLAINED_LOSS = 3;
-export class ShrinkGuardError extends Error {
-  constructor(collection, ids) {
-    super(`${collection}: this device's copy is missing ${ids.length} entries the repo has, and none were deleted here`);
-    this.name = 'ShrinkGuardError';
-    this.collection = collection;
-    this.ids = ids;
-  }
-}
-
 /**
  * @param {object} opts
  * @param {string}   opts.appId       localStorage namespace, e.g. 'notes'.
@@ -253,27 +239,8 @@ export function createStore(opts) {
     return out;
   }
 
-  // Ids the last-synced state held live that `records` neither keeps nor
-  // tombstones. Only knowable for a source-backed path (it has a shadow).
-  function unexplainedLoss(path, records) {
-    const shadow = cache.isSourced(path) ? cache.getShadow(path) : null;
-    if (!shadow || !Array.isArray(records)) return [];
-    const have = new Set(records.map((r) => String(r?.id)));
-    return Object.keys(shadow).filter((id) => !shadow[id].startsWith('!') && !have.has(id));
-  }
-
-  // opts.force: send it anyway (the user has seen the warning).
-  async function save(collection, records, opts = {}) {
+  async function save(collection, records) {
     const path = files[collection];
-    if (!opts.force) {
-      const lost = unexplainedLoss(path, records);
-      if (lost.length >= UNEXPLAINED_LOSS) {
-        const err = new ShrinkGuardError(collection, lost);
-        setStatus('error', err);
-        emit({ type: 'guarded', collection });
-        throw err;
-      }
-    }
     // Remember which records this save touched, so a conflict merge lets
     // only those win (mergeRemote). A path already queued without a list —
     // seeded, moved to another folder, resolved — stays untracked.
@@ -318,7 +285,9 @@ export function createStore(opts) {
     await save(collection, get(collection).filter((r) => r.id !== id));
   }
 
-  async function push(path, collection) {
+  // opts.rewrite: send this device's file as it is (re-encrypting, seeding a new
+  // repo), without reading the repo's first.
+  async function push(path, collection, opts = {}) {
     if (!canSync() || !navigator.onLine) {
       setStatus(canSync() ? 'pending' : 'local');
       return;
@@ -330,9 +299,22 @@ export function createStore(opts) {
       if (holdFirstMerge && collection && cache.getSha(path) == null) {
         const first = await holdIfDifferent(path, collection);
         if (first === 'held') return;
-        // Nothing to decide: merge now, which also learns the sha, so later
-        // writes are checked against it rather than looking first again.
-        if (first === 'merge') await mergeRemote(path, collection);
+        // Nothing to decide: merge now, which also learns the sha.
+        if (first === 'merge' && opts.rewrite) await mergeRemote(path, collection);
+      }
+      // Read before every write. The sha only proves this device's idea of the
+      // repo's version, and it is kept in storage that other tabs share and
+      // that a long-idle device holds from long ago; the repo's own content is
+      // what a write must be reconciled with. The merge only ever ADDS to what
+      // the repo has (a deletion is a tombstone), so no write can shrink it.
+      // If the repo already has everything, nothing is sent.
+      if (collection && !opts.rewrite) {
+        const m = await mergeRemote(path, collection);
+        if (m.inSync) {
+          cache.clearDirty(path);
+          setStatus(cache.getQueue().length ? 'pending' : 'ok');
+          return;
+        }
       }
       for (let attempt = 0; attempt < 3; attempt++) {
         const content = await serializeFile(path, cache.getData(path));
@@ -416,9 +398,12 @@ export function createStore(opts) {
   async function mergeRemote(path, collection) {
     let remote = null;
     let sha = null;
+    let remoteEnvelope = false;
     try {
       const f = await client.getFile(path);
-      const res = await deserializeFile(path, JSON.parse(f.content));
+      const parsed = JSON.parse(f.content);
+      remoteEnvelope = isEnvelope(parsed);
+      const res = await deserializeFile(path, parsed);
       // Locked remote = encrypted under a password we don't have; merging is
       // impossible and overwriting would destroy data. Stay dirty and queued.
       if (res.locked) throw new Error(`Cannot merge ${path}: encrypted with an unknown password`);
@@ -441,6 +426,8 @@ export function createStore(opts) {
     }
     const local = cache.getData(path) ?? [];
     const edited = remote ? cache.getDirtyIds(path) : null;
+    // Does the repo's file already look as this device would write it?
+    const wantEnvelope = !!(password() && isEncryptedPath(path));
     const byId = new Map();
     for (const r of remote ?? []) byId.set(r.id, r);
     // A record with `deleted: true` is a tombstone; letting a live copy beat
@@ -456,17 +443,29 @@ export function createStore(opts) {
       byId.set(r.id, r);
     };
     if (edited) {
+      // An edited id that is no longer here is NOT removed from the repo: a
+      // deliberate removal is a tombstone, which is a record and so arrives
+      // through `mine`. A record merely missing locally means this device is
+      // out of date, and the repo's copy must survive that.
       const mine = new Map(local.map((r) => [r.id, r]));
-      for (const id of edited) {
-        if (mine.has(id)) put(mine.get(id));
-        else byId.delete(id);
-      }
+      for (const id of edited) if (mine.has(id)) put(mine.get(id));
     } else {
       for (const r of local) put(r);
     }
-    cache.setData(path, [...byId.values()]);
+    const merged = [...byId.values()];
+    const same = sameRecords(merged, local);
+    // Only touch the app's copy when the repo brought something new.
+    if (!same) cache.setData(path, merged);
     cache.setSha(path, sha);
-    if (collection) emit({ type: 'changed', collection });
+    if (collection && !same) emit({ type: 'changed', collection });
+    return { remote, merged, inSync: !!remote && remoteEnvelope === wantEnvelope && sameRecords(remote, merged) };
+  }
+
+  // The same records by id and content, whatever their order.
+  function sameRecords(a, b) {
+    if (a.length !== b.length) return false;
+    const m = new Map(a.map((r) => [r?.id, JSON.stringify(r)]));
+    return b.every((r) => m.get(r?.id) === JSON.stringify(r));
   }
 
   // Retry everything still dirty (called on 'online' and on a timer).
@@ -573,7 +572,7 @@ export function createStore(opts) {
     for (const collection of collections) {
       const path = files[collection];
       cache.markDirty(path);
-      await push(path, collection);
+      await push(path, collection, { rewrite: true });
     }
     for (const path of extraPaths()) {
       const data = cache.getData(path);
