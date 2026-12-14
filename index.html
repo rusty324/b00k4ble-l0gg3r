@@ -61,6 +61,7 @@
           <button class="settings-item" id="settingsExportBtn" onclick="exportData(); closeSettingsMenu()">⬇ Export library</button>
           <button class="settings-item" id="settingsImportBtn" onclick="document.getElementById('importFile').click(); closeSettingsMenu()">⬆ Import library</button>
           <button class="settings-item" id="settingsTmdbBtn" onclick="openTmdbKeyModal(); closeSettingsMenu()">🎬 TMDb API key…</button>
+          <button class="settings-item" id="settingsHardcoverBtn" onclick="openHardcoverKeyModal(); closeSettingsMenu()">📚 Hardcover token…</button>
           <button class="settings-item" id="settingsGeminiBtn" onclick="openGeminiKeyModal(); closeSettingsMenu()">🔍 Image recognition key…</button>
           <button class="settings-item" id="settingsSetsBtn" onclick="openSetList(); closeSettingsMenu()">🗂 Sets…</button>
           <button class="settings-item" id="settingsCollectionBtn" onclick="switchTab('media'); openCollectionModal(); closeSettingsMenu()">📦 Add a collection…</button>
@@ -747,6 +748,36 @@
   </div>
 </div>
 
+<!-- ─── HARDCOVER TOKEN MODAL (js/scanner/series-lookup.js) ────────── -->
+<div class="modal-backdrop" id="hardcoverKeyModal" onclick="handleHardcoverKeyBackdrop(event)">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-title">Hardcover token</div>
+
+    <div class="hint" style="margin-bottom:1rem">
+      Optional. When an ISBN lookup finds no series number in Open Library, ask
+      <a href="https://hardcover.app" target="_blank" rel="noopener noreferrer">Hardcover</a>,
+      which knows the series and the book's place in it. Copy your token from
+      <a href="https://hardcover.app/account/api" target="_blank" rel="noopener noreferrer">hardcover.app/account/api</a>.
+      It is stored only in this browser and sent only to Hardcover. Note: the token
+      can also change your Hardcover account, and Hardcover's own docs say personal
+      tokens are not meant for browser use yet. Remove it here at any time.
+    </div>
+
+    <div class="form-group">
+      <label for="hardcoverKeyInput">API token</label>
+      <input type="text" class="plain" id="hardcoverKeyInput" autocomplete="off" spellcheck="false"
+             placeholder="Bearer eyJ…">
+      <div class="hint" id="hardcoverKeyStatus"></div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn btn-danger" onclick="clearHardcoverKey()">Remove</button>
+      <button class="btn" onclick="closeHardcoverKeyModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveHardcoverKey()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- ─── IDENTIFY-FROM-COVER MODAL ───────────────────────────────────── -->
 <div class="modal-backdrop" id="identifyModal" onclick="handleIdentifyBackdrop(event)">
   <div class="modal scan-modal">
@@ -986,6 +1017,7 @@
      loading. See js/app/app-init.js and js/scanner/scan-core.js for the
      detailed per-file breakdown. -->
 <script src="js/scanner/scan-core.js"></script>
+<script src="js/scanner/series-lookup.js"></script>
 <script src="js/scanner/tmdb-client.js"></script>
 <script src="js/scanner/scan-camera.js"></script>
 <script src="js/scanner/tmdb-autocomplete.js"></script>
@@ -1016,6 +1048,7 @@
 <script src="js/app/next-reads.js"></script>
 <script src="js/app/merge.js"></script>
 <script src="js/app/undo.js"></script>
+<script src="js/app/sync-history.js"></script>
 <script src="js/app/duplicates-view.js"></script>
 <script src="js/app/sync-resolver.js"></script>
 <script src="js/app/bulk-edit.js"></script>

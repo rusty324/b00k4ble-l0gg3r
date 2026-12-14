@@ -189,8 +189,83 @@ const _knownIds = {};
 const _base = {};   // collection -> { raw: the storage string last read/written, sers: Map id -> record JSON then }
 const _serOf = (collection, r) => JSON.stringify(r, SYNC_COLLECTIONS[collection].replacer);
 
-function markSynced(collection) {
-  _base[collection].sers = new Map(collectionArray(collection).map(r => [r.id, _serOf(collection, r)]));
+function markSynced(collection, sers) {
+  _base[collection].sers = sers || new Map(collectionArray(collection).map(r => [r.id, _serOf(collection, r)]));
+}
+
+// ─── FIELD EDIT TIMES (stamps) ────────────────────────────────────────
+// When was each field of a record last edited on any device. Sync merges two
+// copies of one record field by field with these (ghsync/store.js
+// mergeFields): the later stamp has the field. Without them a merge could
+// only pick a whole record, so a device holding an old copy reverted edits
+// made elsewhere, and two devices editing different fields of one record lost
+// one of the two edits.
+//
+// Like tombstones they stay out of the app's own arrays: kept under their own
+// key as { collection: { id: { field: ms } } }, added to what is pushed as the
+// record's `_ts` (syncSnapshot), and taken back out of what arrives
+// (applySyncedData). Only fields actually edited are stamped, so the repo
+// grows by a few numbers per edited record, and records last changed before
+// stamps existed carry none: they merge exactly as they did before.
+//
+// Stamped at the save choke points by comparing each record with what this
+// page last saved or synced (_base) — every edit path is covered without each
+// remembering to do it — and never for background cover or blurb discovery,
+// which is derived data any device finds for itself.
+const STAMP_KEY = 'fieldStamps';
+function readStamps() {
+  try { return JSON.parse(localStorage.getItem(STAMP_KEY)) || {}; } catch { return {}; }
+}
+function writeStamps(st) {
+  try { localStorage.setItem(STAMP_KEY, JSON.stringify(st)); } catch { /* quota: worst case is the old whole-record merge */ }
+}
+const stampsFor = collection => readStamps()[collection] || {};
+
+// Fields whose JSON differs between two plain records.
+function changedKeys(a, b) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+}
+
+// Stamp the fields this page changed since its last save or sync.
+// -> the new serializations, for markSynced() to reuse.
+function stampChanges(collection) {
+  const was = _base[collection].sers;
+  const sers = new Map();
+  let st = null;
+  const now = Date.now();
+  for (const r of collectionArray(collection)) {
+    const ser = _serOf(collection, r);
+    sers.set(r.id, ser);
+    const before = was && was.get(r.id);
+    // A record new here needs none: no other device has a copy to merge with.
+    if (before === undefined || before === ser) continue;
+    const fields = changedKeys(JSON.parse(before), JSON.parse(ser));
+    if (!fields.length) continue;     // key order only
+    st = st || readStamps();
+    const rec = ((st[collection] ||= {})[r.id] ||= {});
+    // Never earlier than a stamp it replaces: a device whose clock runs
+    // behind another's would otherwise lose its newer edit to the older one.
+    for (const f of fields) rec[f] = Math.max(now, (rec[f] || 0) + 1);
+  }
+  if (st) writeStamps(st);
+  return sers;
+}
+
+// Fold stamps that arrived with records into this device's, keeping the later.
+function absorbStamps(collection, records) {
+  let st = null;
+  for (const r of records) {
+    const ts = r && !r.deleted && r._ts;
+    if (!ts || typeof ts !== 'object') continue;
+    st = st || readStamps();
+    const map = (st[collection] ||= {});
+    const rec = map[r.id] || {};
+    let changed = !map[r.id];
+    for (const [f, t] of Object.entries(ts)) if (Number.isFinite(t) && !(rec[f] >= t)) { rec[f] = t; changed = true; }
+    if (changed) map[r.id] = rec;
+  }
+  if (st) writeStamps(st);
 }
 for (const c of ['books', 'media', 'wishlist', 'games']) {
   _base[c] = { raw: null, sers: null };
@@ -232,10 +307,29 @@ function reconcileWithStorage(collection) {
   const T = new Map(theirs.map(r => [r.id, r]));
   const out = [];
   const droppedByThem = [];
+  const keepBase = new Map();   // id -> what this page's own edits are still measured against
   for (const id of new Set([...T.keys(), ...M.keys(), ...base.sers.keys()])) {
     const m = M.get(id), t = T.get(id), was = base.sers.get(id);
     const iChanged = m ? was !== _serOf(collection, m) : was !== undefined;
-    if (iChanged) { if (m) out.push(m); continue; }
+    if (iChanged) {
+      if (!m) continue;
+      if (!t || was === undefined) { out.push(m); if (was !== undefined) keepBase.set(id, was); continue; }
+      // Both pages have it, and this one changed it: field by field, a field
+      // this page changed is this page's and every other field is theirs —
+      // so two pages editing different fields of one record keep both edits.
+      const b0 = JSON.parse(was), mine = JSON.parse(_serOf(collection, m)), theirs = JSON.parse(_serOf(collection, spec.normalize(t)));
+      const merged = {}, nextBase = {};
+      for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(b0)])) {
+        const mineChanged = JSON.stringify(mine[k]) !== JSON.stringify(b0[k]);
+        const src = mineChanged ? mine : theirs;
+        if (k in src) merged[k] = src[k];
+        const bsrc = mineChanged ? b0 : theirs;
+        if (k in bsrc) nextBase[k] = bsrc[k];
+      }
+      out.push(changedKeys(merged, mine).length ? spec.normalize(merged) : m);
+      keepBase.set(id, JSON.stringify(nextBase));
+      continue;
+    }
     if (t) out.push(spec.normalize(t));
     else if (was !== undefined) droppedByThem.push(id);
   }
@@ -253,6 +347,9 @@ function reconcileWithStorage(collection) {
   for (const r of out) known.add(r.id);
   base.raw = raw;
   markSynced(collection);
+  // This page's own edits are not saved yet: keep measuring them against what
+  // they changed, so the save that follows stamps them (stampChanges).
+  for (const [id, ser] of keepBase) base.sers.set(id, ser);
   return JSON.stringify(out, spec.replacer) !== before;
 }
 
@@ -362,15 +459,17 @@ function storeLocal(key, json) {
 }
 
 // The local half of a save, without the trip out to the data repo.
-function saveLocal() {
+// `stamp` is a user's edit (save()); cover and blurb discovery leave it off.
+function saveLocal(stamp) {
   reconcileWithStorage('books');
   _booksMutation++;
+  const sers = stamp === true ? stampChanges('books') : null;
   storeLocal('myLibrary', JSON.stringify(books, stripSearchStr));
-  markSynced('books');
+  markSynced('books', sers);
 }
 
 function save() {
-  saveLocal();
+  saveLocal(true);
   noteDeletions('books');
   touchTab('books');
   syncPush('books');
@@ -392,8 +491,9 @@ function saveSoon() {
 
 function saveWishlist() {
   reconcileWithStorage('wishlist');
+  const sers = stampChanges('wishlist');
   storeLocal('bookWishlist', JSON.stringify(bookWishlist));
-  markSynced('wishlist');
+  markSynced('wishlist', sers);
   noteDeletions('wishlist');
   touchTab('wishlist');
   syncPush('wishlist');
@@ -401,8 +501,9 @@ function saveWishlist() {
 
 function saveMedia() {
   reconcileWithStorage('media');
+  const sers = stampChanges('media');
   storeLocal('mediaLibrary', JSON.stringify(mediaLibrary));
-  markSynced('media');
+  markSynced('media', sers);
   noteDeletions('media');
   touchTab('media');
   syncPush('media');
@@ -410,8 +511,9 @@ function saveMedia() {
 
 function saveGames() {
   reconcileWithStorage('games');
+  const sers = stampChanges('games');
   storeLocal('videoGames', JSON.stringify(videoGames));
-  markSynced('games');
+  markSynced('games', sers);
   noteDeletions('games');
   touchTab('games');
   syncPush('games');
@@ -439,6 +541,8 @@ function syncSnapshot(collection) {
   }
   const restored = restoredFor(collection);
   if (Object.keys(restored).length) records = records.map(r => restored[r.id] ? { ...r, restoredAt: restored[r.id] } : r);
+  const stamps = stampsFor(collection);
+  if (Object.keys(stamps).length) records = records.map(r => stamps[r.id] ? { ...r, _ts: stamps[r.id] } : r);
   const tombs = tombRecords(collection);
   return tombs.length ? [...records, ...tombs] : records;
 }
@@ -497,14 +601,15 @@ function applySyncedData(collection, records) {
     for (const r of incoming) if (!(map[r.id] >= r.deletedAt)) map[r.id] = r.deletedAt || Date.now();
     writeTombs(pruneTombs(t));
   }
+  absorbStamps(collection, records);
   const tombs = tombsFor(collection);
   const next = records.filter(r => r && !r.deleted && !tombs[r.id]).map(r => {
-    if (!('restoredAt' in r)) return spec.normalize(r);
-    const { restoredAt, ...rest } = r;
+    if (!('restoredAt' in r) && !('_ts' in r)) return spec.normalize(r);
+    const { restoredAt, _ts, ...rest } = r;
     return spec.normalize(rest);
   });
   const json = JSON.stringify(next, spec.replacer);
-  if (json === localStorage.getItem(spec.key)) return false;
+  const stored = localStorage.getItem(spec.key);
 
   // Compared against memory, not storage: after a normalizer change the stored
   // string is still the old shape while memory is already migrated, so a repo
@@ -512,13 +617,17 @@ function applySyncedData(collection, records) {
   // date. Only a real difference in the records counts.
   const current = { books, media: mediaLibrary, wishlist: bookWishlist, games: videoGames }[collection];
   const reallyChanged = JSON.stringify(current, spec.replacer) !== json;
+  // Storage can already hold these records while memory does not: a stale
+  // page whose storage another page brought up to date. Memory still has to
+  // take them, or the page keeps showing (and later sending) its old copy.
+  if (json === stored && !reallyChanged) return false;
 
-  storeLocal(spec.key, json);
+  if (json !== stored) storeLocal(spec.key, json);
 
   assignCollection(collection, next);
   markSynced(collection);
   _knownIds[collection] = new Set(next.map(r => r.id));   // a remote removal is not a local delete
-  if (reallyChanged) touchTab(collection);
+  if (reallyChanged && json !== stored) touchTab(collection);
   return true;
 }
 
