@@ -609,7 +609,7 @@ function applySyncedData(collection, records) {
     return spec.normalize(rest);
   });
   const json = JSON.stringify(next, spec.replacer);
-  if (json === localStorage.getItem(spec.key)) return false;
+  const stored = localStorage.getItem(spec.key);
 
   // Compared against memory, not storage: after a normalizer change the stored
   // string is still the old shape while memory is already migrated, so a repo
@@ -617,13 +617,17 @@ function applySyncedData(collection, records) {
   // date. Only a real difference in the records counts.
   const current = { books, media: mediaLibrary, wishlist: bookWishlist, games: videoGames }[collection];
   const reallyChanged = JSON.stringify(current, spec.replacer) !== json;
+  // Storage can already hold these records while memory does not: a stale
+  // page whose storage another page brought up to date. Memory still has to
+  // take them, or the page keeps showing (and later sending) its old copy.
+  if (json === stored && !reallyChanged) return false;
 
-  storeLocal(spec.key, json);
+  if (json !== stored) storeLocal(spec.key, json);
 
   assignCollection(collection, next);
   markSynced(collection);
   _knownIds[collection] = new Set(next.map(r => r.id));   // a remote removal is not a local delete
-  if (reallyChanged) touchTab(collection);
+  if (reallyChanged && json !== stored) touchTab(collection);
   return true;
 }
 

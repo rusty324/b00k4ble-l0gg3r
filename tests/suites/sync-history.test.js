@@ -143,10 +143,15 @@ async function github(r) {
   check('after a reload the restore holds', await titles() === 'Alpha,Bravo2,Delta', await titles());
 
   // ── 8. Rewrites and disconnecting ───────────────────────────────────
+  // A password change reads the repo first like any write, so it is logged
+  // with real counts: the records are the same, only the encryption moved.
+  let n = (await log()).length;
   await page.evaluate(() => ghStore.rewriteEncryptedFiles(['books'])); await page.waitForTimeout(500);
+  check('a rewrite that changes nothing sends and logs nothing', (await log()).length === n, String((await log()).length));
+  await page.evaluate(async () => { ghStore.setPassword('pw'); await ghStore.rewriteEncryptedFiles(['books']); }); await page.waitForTimeout(500);
   l = await log();
-  check('a whole-file rewrite (password change, full upload) is logged as one, counts unknown',
-    l[0].rewrite === true && l[0].added === null && l[0].after === 3, J(l[0]));
+  check('a password change is logged with real counts: no record changes',
+    l.length === n + 1 && pick(l[0], 'added', 'changed', 'removed', 'after') === J({ added: 0, changed: 0, removed: 0, after: 3 }) && !('rewrite' in l[0]), J(l[0]));
   const kept = await page.evaluate(() => { ghStore.disconnect(); return ghStore.pushLog().length; });
   check('the log survives disconnecting, when it is most wanted', kept === l.length, String(kept));
 

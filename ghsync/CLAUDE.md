@@ -112,9 +112,11 @@ Returned:
   if they are the remote's own). When it returns false, the write merges at
   once and learns the sha. This app's resolver is `js/app/sync-resolver.js`.
 - History — `pushLog()` → this device's last 100 writes, newest first:
-  `{at, path, collection, added, changed, removed, before, after, rewrite?}`
-  (counts against what the repo held just before; null for a rewrite, which
-  does not read first). Kept under `<appId>.pushlog`, and on purpose not
+  `{at, path, collection, added, changed, removed, before, after}`
+  (counts against what the repo held just before, which every collection
+  write reads first; null only for an app-owned path written without a merge.
+  Entries from before password changes and full uploads read first may carry
+  `rewrite: true` and null counts). Kept under `<appId>.pushlog`, and on purpose not
   cleared by `disconnect()`; `clearPushLog()` empties it. `history(collection)`
   → the file's commits `[{sha, date, message}]`; `readVersion(collection, sha)`
   → its records at that commit. Restoring is the app's job
@@ -221,7 +223,12 @@ the PUT body.
   before every write and `mergeRemote()` only ever *adds* to it: a record the
   repo has survives unless this device's list carries its tombstone, whatever
   this device's sha, shadow or queue say. If the repo already has everything,
-  nothing is sent. (`rewrite: true` — re-encrypting, seeding — skips the read.)
+  nothing is sent. This holds for re-encrypting (setting, changing or
+  removing the password) and for `pushAllData()` too: they go through the
+  same read and merge, and a path that was not dirty counts as having no local
+  edits, so a stale page takes the repo's copy rather than writing its own.
+  A password change reads the old envelopes with the replaced password, which
+  the store keeps in memory for that page's lifetime (`setPassword`).
 - **Edits reverted by a merge** — two live copies of one id combine field by
   field in `mergeFields()`: a record's `_ts: { field: ms }` says when each
   field was last edited, and the later stamp has the field. Unstamped fields
