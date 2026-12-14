@@ -117,16 +117,18 @@ export function makeClient(repoCfgOrGetter, tokens) {
   // Reads bypass the HTTP cache: a stale 200 would pair an old sha with old
   // content, and the next PUT would then be checked against the wrong blob.
   const READ = { cache: 'no-cache' };
-  const readMeta = async (path) => {
-    const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers(), ...READ });
+  // ref: a branch or commit sha; the configured branch when omitted.
+  const refOf = (ref) => encodeURIComponent(ref || cfg().branch);
+  const readMeta = async (path, ref) => {
+    const res = await fetch(`${base()}/${path}?ref=${refOf(ref)}`, { headers: headers(), ...READ });
     await check(res, path);
     return res.json();
   };
   // An empty file legitimately has empty content (size 0); anything else
   // with no inline content is the over-1-MB case.
   const hasInlineContent = (meta) => meta.encoding !== 'none' && (!!meta.content || !meta.size);
-  async function readRaw(path, meta) {
-    const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, {
+  async function readRaw(path, meta, ref) {
+    const res = await fetch(`${base()}/${path}?ref=${refOf(ref)}`, {
       headers: { ...headers(), Accept: 'application/vnd.github.raw+json' },
       ...READ,
     });
@@ -160,10 +162,12 @@ export function makeClient(repoCfgOrGetter, tokens) {
     // again as raw (good to 100 MB). A file that claims a size but yields no
     // bytes is an error, never an empty file: an empty read must not look
     // like an empty library to the code that decides what to push.
-    async getFile(path) {
-      const meta = await readMeta(path);
+    //
+    // ref: read the file as it was at that commit (history / restore).
+    async getFile(path, ref) {
+      const meta = await readMeta(path, ref);
       if (hasInlineContent(meta)) return { content: b64decode(meta.content), sha: meta.sha };
-      const bytes = await readRaw(path, meta);
+      const bytes = await readRaw(path, meta, ref);
       return { content: new TextDecoder().decode(bytes), sha: meta.sha };
     },
 
@@ -216,6 +220,21 @@ export function makeClient(repoCfgOrGetter, tokens) {
       await check(res, path);
       const json = await res.json();
       return Array.isArray(json) ? json.map(({ name, path: p, sha }) => ({ name, path: p, sha })) : [];
+    },
+
+    // The commits on the configured branch that touched `path`, newest first.
+    // -> [{ sha, date, message }] ; [] when the file has no history yet.
+    async listCommits(path, perPage = 30) {
+      const q = `path=${encodeURIComponent(path)}&sha=${refOf()}&per_page=${perPage}`;
+      const res = await fetch(`${API}/repos/${cfg().owner}/${cfg().repo}/commits?${q}`, { headers: headers(), ...READ });
+      if (res.status === 404) return [];
+      await check(res, path);
+      const json = await res.json();
+      return (Array.isArray(json) ? json : []).map((c) => ({
+        sha: c.sha,
+        date: c.commit?.committer?.date || c.commit?.author?.date || null,
+        message: c.commit?.message || '',
+      }));
     },
 
     // Run a workflow in the data repo via workflow_dispatch. Only needed by

@@ -349,7 +349,7 @@ function renderSyncPanel() {
     if (el) el.open = true;
   })));
 
-  for (const spec of [...sections, disconnectSection()]) {
+  for (const spec of [...sections, historySection(), disconnectSection()]) {
     if (spec.id === 'datarepo') addFolderField(spec);
     panel.appendChild(h('details', { class: 'settings-section', dataset: { section: spec.id } },
       h('summary', {},
@@ -358,6 +358,113 @@ function renderSyncPanel() {
       h('div', { class: 'settings-body' }, spec.body)));
   }
   paintBadge();
+}
+
+// ─── history: what this device uploaded, and restoring an old version ──
+// The push log is this device's own (ghsync/store.js logPush): one line per
+// write, with what it did to the repo's copy. Restoring reads the data repo's
+// commits, which hold every version every device ever pushed; what restoring
+// one means for the library is js/app/sync-history.js.
+const LABELS = { books: 'Books', media: 'Media', wishlist: 'Wishlist', games: 'Games' };
+const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function logLine(e) {
+  const what = LABELS[e.collection] || e.path;
+  const counts = e.added == null
+    ? `rewrote the whole file${e.rewrite ? ' (password change or full upload)' : ''}`
+    : [e.added && `+${e.added} added`, e.changed && `~${e.changed} changed`, e.removed && `−${e.removed} removed`]
+        .filter(Boolean).join(', ') || 'no record changes';
+  const size = e.before != null && e.after != null && e.before !== e.after
+    ? ` · ${e.before} → ${e.after} records` : (e.after != null ? ` · ${e.after} records` : '');
+  // A write that took records away is what a reset looks like: flag it.
+  const shrank = e.removed > 0 || (e.before != null && e.after != null && e.after < e.before);
+  return h('li', { class: shrank ? 'gh-log-row gh-log-shrank' : 'gh-log-row' },
+    h('span', { class: 'gh-log-when' }, when(e.at)), ' ',
+    h('strong', {}, what), ` — ${counts}${size}`);
+}
+
+function historySection() {
+  const log = store.pushLog();
+  const logBox = h('div', { class: 'gh-log' });
+  const paintLog = () => {
+    const entries = store.pushLog();
+    logBox.replaceChildren(entries.length
+      ? h('ol', { class: 'gh-log-list', id: 'ghPushLog' }, entries.slice(0, 30).map(logLine))
+      : h('p', { class: 'muted', id: 'ghPushLog' }, 'Nothing uploaded from this device yet.'));
+  };
+  paintLog();
+
+  const pick = h('select', { id: 'ghHistoryCollection' },
+    COLLECTIONS.map(c => h('option', { value: c }, LABELS[c])));
+  const out = h('div', { class: 'gh-history', id: 'ghHistory' });
+  const say = (text, bad) => out.replaceChildren(h('p', { class: bad ? 'muted hint-error' : 'muted' }, text));
+
+  async function showVersions() {
+    const collection = pick.value;
+    if (!store.canSync()) { say('Connect a data repository and token first.', true); return; }
+    say('Loading versions…');
+    let versions;
+    try { versions = await store.history(collection); } catch (e) { say(`Couldn't list versions: ${e.message}`, true); return; }
+    if (!versions.length) { say(`${LABELS[collection]} has no history in the data repo yet.`); return; }
+    out.replaceChildren(
+      h('p', { class: 'muted' }, `The last ${plural(versions.length, 'version')} of ${LABELS[collection].toLowerCase()} in the data repo, newest first.`),
+      h('ol', { class: 'gh-version-list' }, versions.map(v => h('li', { class: 'gh-version' },
+        h('span', { class: 'gh-log-when' }, v.date ? when(v.date) : v.sha.slice(0, 7)), ' ',
+        h('span', { class: 'muted' }, v.sha.slice(0, 7)), ' ',
+        h('button', { class: 'btn btn-sm', onclick: () => preview(collection, v) }, 'Preview')))));
+  }
+
+  async function preview(collection, v) {
+    say(`Reading the version from ${v.date ? when(v.date) : v.sha.slice(0, 7)}…`);
+    let records;
+    try { records = await store.readVersion(collection, v.sha); } catch (e) { say(`Couldn't read that version: ${e.message}`, true); return; }
+    const p = window.previewRestore(collection, records);
+    const changes = p.back.length + p.revert.length;
+    const lines = [
+      `That version of ${LABELS[collection].toLowerCase()} has ${plural(p.total, 'record')}.`,
+      `Restoring it brings back ${plural(p.back.length, 'record')} that ${p.back.length === 1 ? 'is' : 'are'} gone now, `
+        + `and puts ${plural(p.revert.length, 'record')} back to how ${p.revert.length === 1 ? 'it was' : 'they were'} then.`,
+      `${plural(p.same, 'record')} ${p.same === 1 ? 'is' : 'are'} unchanged. `
+        + `${plural(p.keptNew, 'record')} added since ${p.keptNew === 1 ? 'stays' : 'stay'} as ${p.keptNew === 1 ? 'it is' : 'they are'}.`,
+    ];
+    const restoreBtn = h('button', {
+      class: 'btn btn-primary', id: 'ghRestore', disabled: !changes,
+      onclick: () => {
+        if (!confirm(`Restore ${LABELS[collection].toLowerCase()} from ${v.date ? when(v.date) : v.sha.slice(0, 7)}?\n\n`
+          + `${plural(p.back.length, 'record')} come back and ${plural(p.revert.length, 'record')} change back. `
+          + 'The current version stays in the repo history, so this can be undone by restoring it.')) return;
+        const done = window.restoreVersion(collection, records);
+        say(`Restored: ${plural(done.back.length, 'record')} brought back, ${plural(done.revert.length, 'record')} reverted. Uploading…`);
+        toast(`${LABELS[collection]} restored from ${v.date ? when(v.date) : v.sha.slice(0, 7)}`);
+      },
+    }, changes ? 'Restore this version' : 'Nothing to restore');
+    out.replaceChildren(
+      h('div', { class: 'gh-restore-preview', id: 'ghRestorePreview' }, lines.map(t => h('p', {}, t))),
+      h('div', { class: 'field-row' }, restoreBtn,
+        h('button', { class: 'btn', onclick: showVersions }, 'Back to versions')));
+  }
+
+  return {
+    id: 'history',
+    name: 'History & restore',
+    state: log.length ? `last upload ${when(log[0].at)}` : '',
+    body: h('div', {},
+      h('p', { class: 'muted' },
+        'Uploads from this device, newest first, with what each did to the copy in the data repo. '
+        + 'A highlighted line removed records.'),
+      logBox,
+      h('div', { class: 'field-row' },
+        h('button', { class: 'btn btn-sm', onclick: () => { store.clearPushLog(); paintLog(); } }, 'Clear this log')),
+      h('h4', {}, 'Restore from repo history'),
+      h('p', { class: 'muted' },
+        'Every upload is a commit in the data repo. Pick an earlier version to bring back what it held: '
+        + 'deleted or lost records come back and changed ones go back to how they were. '
+        + 'Records added since are kept.'),
+      h('div', { class: 'field-row' }, pick,
+        h('button', { class: 'btn', id: 'ghShowVersions', onclick: showVersions }, 'Show versions')),
+      out),
+  };
 }
 
 // ─── disconnecting this device ────────────────────────────────────────

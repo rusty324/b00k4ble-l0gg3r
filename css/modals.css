@@ -607,3 +607,11 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 /* "Where I own this" pills (js/app/link-pills.js) — the genre pill look. */
 .link-pills:empty { margin-top: 0; }
 .link-pill-app { border-style: dashed; }
+
+/* Sync history: this device's push log and the repo's versions (sync.js) */
+.gh-log-list, .gh-version-list { list-style: none; margin: 6px 0; padding: 0; max-height: 220px; overflow-y: auto; font-size: 13px; }
+.gh-log-row, .gh-version { padding: 4px 0; border-bottom: 1px solid var(--border, rgba(0,0,0,.08)); }
+.gh-log-when { font-variant-numeric: tabular-nums; opacity: .75; }
+.gh-log-shrank { color: var(--coral-600); }
+.gh-version .btn { margin-left: 6px; }
+.gh-restore-preview p { margin: 4px 0; }
