@@ -69,7 +69,7 @@ const rowText = (page, name) => page.locator('.series-block', { hasText: name })
     await chev.click(); await page.waitForTimeout(150);
     const chips = page.locator('.series-block', { hasText: 'Gappy' }).locator('.vol-chip');
     check('expanding shows the volumes in number order, the companion dashed', J((await chips.allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim())) ===
-      J(['#1Gap One', '#2Gap Two', '#3.5Gap Three Half', '#5Gap Five']) &&
+      J(['1 E Gap One, owned, unread', '2 E Gap Two, owned, unread', '3.5 E Gap Three Half, owned, unread', '5 E Gap Five, read']) &&
       await chips.nth(2).evaluate(el => getComputedStyle(el).borderStyle === 'dashed'), J(await chips.allInnerTexts()));
     check('…and the chevron says so', await page.locator('.series-block', { hasText: 'Gappy' }).locator('.series-chev').getAttribute('aria-expanded') === 'true');
     await chips.first().click(); await page.waitForTimeout(200);

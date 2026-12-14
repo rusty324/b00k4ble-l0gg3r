@@ -308,14 +308,28 @@ select.sort-select { font-family: 'DM Sans', sans-serif; background: var(--surfa
 .series-vols-head .btn, .series-sheet-select { min-height: 44px; }
 .vol-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .vol-chip {
-  min-height: 44px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 13px; text-align: left;
-  border: 1px solid var(--ctl-border); background: var(--surface); color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-width: 44px; height: 54px; padding: 0 10px; border-radius: 8px; box-sizing: border-box; font: inherit; cursor: pointer;
+  border: 1px solid var(--ctl-border); background: transparent; color: var(--text);
 }
-.vol-chip strong { margin-right: 6px; }
-.vol-chip.vol-other { border-style: dashed; }
-.vol-chip:hover { background: var(--gray-50); }
+.vol-n { font-size: 15px; font-weight: 600; line-height: 1; }
+.vol-fmt { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; opacity: 0.85; line-height: 1; min-height: 11px; }
+.vol-chip.vol-read { background: var(--owned); border-color: var(--owned); color: #0b1a14; }
+.vol-chip.vol-reading { border-color: var(--owned); box-shadow: inset 0 0 0 1px var(--owned); }
+.vol-chip.vol-skip { opacity: 0.55; text-decoration: line-through; }
+.vol-chip.vol-other { border-style: dashed; border-color: var(--border-mid); }
+.vol-chip.vol-fix { border: 1.5px dashed var(--gap-text); color: var(--gap-text); background: transparent; }
+.vol-chip.is-current { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.vol-chip:hover { filter: brightness(1.12); }
 .vol-chip.selected { outline: 2px solid var(--amber-200); }
-.vol-era { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+.series-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; font-size: 13px; color: var(--text-muted); padding: 10px 2px 12px; }
+.series-legend span { display: flex; align-items: center; gap: 8px; }
+.lg { width: 22px; height: 14px; border-radius: 4px; display: inline-block; box-sizing: border-box; }
+.lg-read { background: var(--owned); } .lg-owned { border: 1px solid var(--ctl-border); } .lg-fix { border: 1.5px dashed var(--gap-text); }
+.series-sub-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.series-sub-progress { width: 120px; height: 4px; border-radius: 2px; background: var(--border-mid); overflow: hidden; display: inline-block; }
+.series-sub-progress > span { display: block; height: 100%; background: var(--owned); }
+.series-fix { color: var(--gap-text); }
 
 /* Sub-series sections inside an expanded series and in the phone sheet */
 .series-sub { padding: 10px 0 14px; border-top: 1px solid var(--border); }

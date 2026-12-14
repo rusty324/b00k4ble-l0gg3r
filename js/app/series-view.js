@@ -107,6 +107,7 @@ function subSections(e) {
     for (let n = 1; n <= g.max; n++) if (!have.has(n)) (ignored.has(n) ? g.ignored : g.missing).push(n);
     g.other = g.members.filter(b => g.key && !isWholeSub(b)).length;
     g.read = g.members.filter(b => b.status === 'read').length;
+    g.dupes = dupIds(g.members, g.key ? b => splitSeries(b.subseries).number : b => splitSeries(b.series).number);
     g.order = Math.min(...g.members.map(firstNumber));
   }
   // The parent's own numbers say nothing when the numbering lives in the sub-series.
@@ -178,12 +179,39 @@ const FMT_BADGE = { physical: ['badge-physical', 'Physical'], ebook: ['badge-ebo
 const formatBadges = members => [...new Set(members.flatMap(b => formatsOf(b)))]
   .map(f => `<span class="badge ${(FMT_BADGE[f] || [''])[0]}">${FMT_BADGE[f] ? `${ico('books', f)} ${FMT_BADGE[f][1]}` : esc(f)}</span>`).join('');
 
-function volumeChip(b, inSub) {
-  const n = inSub ? splitSeries(b.subseries).number : splitSeries(b.series).number;
+// A volume as a number tile (the mockup's chip): the number big, the formats
+// as P / E / A under it. Filled = read, outlined = owned and unread, dashed
+// orange = needs fixing (two books on one number), dashed grey = a companion
+// work off the numbering. The title is in the tooltip and read out to screen
+// readers; tapping opens the book.
+const FMT_LETTER = { physical: 'P', ebook: 'E', audio: 'A' };
+const fmtLetters = b => ['physical', 'ebook', 'audio'].filter(f => formatsOf(b).includes(f)).map(f => FMT_LETTER[f]).join(' ');
+const shortLabel = t => { const w = String(t).replace(/^(the|a|an)\s+/i, '').split(/\s+/)[0] || '?'; return w.length > 9 ? w.slice(0, 8) + '…' : w; };
+const STATE_WORD = { read: 'read', reading: 'reading', want: 'owned, unread', 'not-interested': 'not interested' };
+
+// ids of books sharing a number inside one group of volumes
+function dupIds(members, numOf) {
+  const by = new Map();
+  members.forEach(b => seriesNumbers(numOf(b)).forEach(n => { (by.get(n) || by.set(n, []).get(n)).push(b.id); }));
+  return new Set([...by.values()].filter(ids => ids.length > 1).flat());
+}
+
+function volumeChip(b, inSub, dupes, current) {
+  const raw = inSub ? splitSeries(b.subseries).number : splitSeries(b.series).number;
   const whole = inSub ? isWholeSub(b) : isWholeOwned(b);
-  const era = inSub && b.subsubseries ? `<span class="vol-era">${esc(seriesText(b.subsubseries))}</span>` : '';
-  return `<button type="button" class="vol-chip${whole ? '' : ' vol-other'}" data-detail="books:${b.id}">
-      ${n ? `<strong>#${esc(n)}</strong>` : ''}${esc(b.title)}${era}</button>`;
+  const fix = dupes && dupes.has(b.id);
+  const cls = ['vol-chip', 'vol-' + (b.status === 'not-interested' ? 'skip' : b.status || 'want'), whole || !raw ? '' : 'vol-other', fix ? 'vol-fix' : '', current ? 'is-current' : ''].filter(Boolean).join(' ');
+  const state = [STATE_WORD[b.status] || '', fix ? 'needs fixing: two books share this number' : ''].filter(Boolean).join(', ');
+  const era = inSub && b.subsubseries ? ` · ${seriesText(b.subsubseries)}` : '';
+  return `<button type="button" class="${cls}" data-detail="books:${b.id}" title="${esc(b.title + era + ' (' + state + ')')}">
+      <span class="vol-n">${raw ? esc(raw) : esc(shortLabel(b.title))}</span><span class="vol-fmt">${esc(fmtLetters(b))}</span>
+      <span class="sr-only">${esc(b.title)}${esc(era)}, ${esc(state)}</span></button>`;
+}
+
+// The first volume after `from` (or from the start) that is still to read.
+function nextUnread(members, from) {
+  const i = from ? members.indexOf(from) : -1;
+  return members.slice(i + 1).find(b => b.status !== 'read' && b.status !== 'not-interested') || null;
 }
 
 function subSectionHtml(e, g) {
@@ -194,7 +222,12 @@ function subSectionHtml(e, g) {
       </div>
       ${g.max ? `<div class="series-strip" role="img" aria-label="${esc(stripLabel(g))}" style="${stripStyle(g)}"></div>
       <div class="series-gaps">${esc(gapText(g))}</div>` : ''}
-      <div class="vol-chips">${g.members.map(b => volumeChip(b, !!g.key)).join('')}</div>
+      <div class="vol-chips">${g.members.map(b => volumeChip(b, !!g.key, g.dupes)).join('')}</div>
+      <div class="series-sub-foot">
+        <span class="series-sub-progress" role="img" aria-label="${g.read} of ${g.members.length} read"><span style="width:${Math.round(100 * g.read / g.members.length)}%"></span></span>
+        <span>${nextUnread(g.members) ? `Next unread: ${esc(nextUnread(g.members).title)}` : 'All read'}</span>
+        ${g.dupes.size ? `<span class="series-fix">${g.dupes.size} books share a number</span>` : ''}
+      </div>
     </section>`;
 }
 
@@ -234,11 +267,15 @@ function seriesRow(e) {
           <span>${whole} numbered${e.other ? ` · ${e.other} other (dashed)` : ''}. Tap a volume for its details.</span>
           <button type="button" class="btn" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
         </div>
-        ${e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b)).join('')}</div>`}
+        ${e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b, false, dupIds(e.members, m => splitSeries(m.series).number))).join('')}</div>`}
         ${seriesStoriesHtml(e.key)}
       </div>` : ''}
     </div>`;
 }
+
+const SERIES_LEGEND = `<div class="series-legend" aria-hidden="true">
+  <span><i class="lg lg-read"></i>Read</span><span><i class="lg lg-owned"></i>Owned, unread</span>
+  <span><i class="lg lg-fix"></i>Needs fixing</span><span>P physical · E ebook · A audiobook</span></div>`;
 
 // ─── render (called by render() in Series mode) ───────────────────────
 function renderSeriesView(filtered, sort, grid) {
@@ -253,7 +290,7 @@ function renderSeriesView(filtered, sort, grid) {
     summary.hidden = false;
   }
   grid.className = 'series-list';
-  grid.innerHTML = page.map(seriesRow).join('');
+  grid.innerHTML = SERIES_LEGEND + page.map(seriesRow).join('');
   const obs = getCoverObserver();
   grid.querySelectorAll('[data-book-id]').forEach(el => obs.observe(el));
   renderPagination(entries.length, totalPages);

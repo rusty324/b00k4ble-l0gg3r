@@ -16,6 +16,8 @@ const BOOKS = [
   bk('Warbreaker', 'Big Verse'),
   // numbered parent with sub-series (Drizzt-like): parent strip stays
   bk('Homeland', 'Dark Elf #1', 'Trilogy #1'), bk('Exile', 'Dark Elf #2', 'Trilogy #2'),
+  // two books on one number: dashed "needs fixing"
+  bk('Twin A', 'Collide', 'Pair #1'), bk('Twin B', 'Collide', 'Pair #1'),
   // plain series, no sub-series: must be untouched
   bk('Plain One', 'Plain #1'), bk('Plain Three', 'Plain #3'),
 ];
@@ -57,12 +59,31 @@ const SHOT = process.env.SHOT;
     const mist = norm(await secs.nth(1).innerText());
     check('a sub-series counts gaps on its own numbers (Mist Saga #3 is missing)', /1 gap/.test(mist) && /Missing #3/.test(mist), mist);
     check('a sub-series with a half-number (#2.5) has no false gap', !/Missing/.test(norm(await secs.nth(0).innerText())) && /no gaps/.test(norm(await secs.nth(0).innerText())), norm(await secs.nth(0).innerText()));
-    check('chips show the sub-series number and the third level', /#4/.test(mist) && /Era Two #1/.test(mist), mist);
+    check('chips show the sub-series number and the third level', /4 E Alloy · Era Two #1/.test(mist), mist);
     check('the strip has an accessible label', /Owned numbers 1 to 4, missing 3/.test(await secs.nth(1).locator('.series-strip').getAttribute('aria-label') || ''));
     // numbered parent keeps its strip and still gets sections
     await page.locator('.series-block', { hasText: 'Dark Elf' }).first().locator('.series-chev').click(); await page.waitForTimeout(150);
     check('a numbered parent keeps its strip and gets its sections', await page.locator('.series-block', { hasText: 'Dark Elf' }).first().locator('.series-row .series-strip').count() === 1 &&
       await page.locator('.series-block', { hasText: 'Dark Elf' }).first().locator('.series-sub').count() === 1);
+    // tiles: number + format letters; filled when read; dashed orange on a shared number
+    const mistChips = secs.nth(1).locator('.vol-chip');
+    check('chips are number tiles with format letters', norm(await mistChips.first().locator('.vol-n').innerText()) === '1' && norm(await mistChips.first().locator('.vol-fmt').innerText()) === 'E');
+    check('a read book is a filled tile; an unread one is outlined', await mistChips.first().evaluate(el => el.classList.contains('vol-read')) &&
+      await mistChips.nth(1).evaluate(el => el.classList.contains('vol-want') && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'));
+    check('the section shows progress and the next unread book', /Next unread: Well/.test(mist), mist);
+    check('the legend explains the tiles', /Read.*Owned, unread.*Needs fixing/.test(norm(await page.locator('.series-legend').innerText())));
+    await page.locator('.series-block', { hasText: 'Collide' }).first().locator('.series-chev').click(); await page.waitForTimeout(150);
+    const twins = page.locator('.series-block.open', { hasText: 'Twin A' }).locator('.vol-chip');
+    check('two books on one number are flagged as needing a fix', await twins.count() === 2 && await twins.first().evaluate(el => el.classList.contains('vol-fix')) &&
+      /2 books share a number/.test(norm(await page.locator('.series-block.open', { hasText: 'Twin A' }).innerText())));
+    // book detail: the Series panel
+    await secs.nth(1).locator('.vol-chip').nth(2).click(); await page.waitForTimeout(250);
+    const panel = norm(await page.locator('#detailBody .detail-series').innerText());
+    check('the detail sheet has a Series panel with the breadcrumb', /Big Verse › Mist Saga › Era Two › #1/.test(panel), panel);
+    check('…every volume of the sub-series as tiles, this one ringed', await page.locator('#detailBody .detail-series .vol-chip').count() === 3 &&
+      await page.locator('#detailBody .detail-series .vol-chip.is-current').count() === 1);
+    check('…and what to read next', /Nothing left to read here/.test(panel), panel);
+    if (SHOT) await page.screenshot({ path: SHOT + '-detail.png' });
     await ctx.close(); }
 
   { const { ctx, page, errors: e } = await open(browser, { width: 390, height: 844 }, true); errors.push(...e);
@@ -77,5 +98,5 @@ const SHOT = process.env.SHOT;
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
-  finish();
+  process.exit(finish() ? 1 : 0);
 })().catch(crash);
