@@ -150,9 +150,14 @@
 
     <!-- Book cards / list rows injected here -->
     <div class="missing-slot" id="booksMissing"></div>
-    <p class="series-summary" id="booksSummary" hidden></p>
-    <div class="books-grid" id="booksGrid"></div>
-    <div class="pagination" id="pagination"></div>
+    <div class="books-body" id="booksBody">
+      <aside class="series-side" id="seriesSide" aria-label="Universes and data checks" hidden></aside>
+      <div class="books-main">
+        <p class="series-summary" id="booksSummary" hidden></p>
+        <div class="books-grid" id="booksGrid"></div>
+        <div class="pagination" id="pagination"></div>
+      </div>
+    </div>
   </div>
 
   <!-- ── Non-book tab content (Movies & TV, Games, Wishlist, Stats) ── -->

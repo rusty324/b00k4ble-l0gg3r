@@ -484,3 +484,31 @@ select.sort-select { font-family: 'DM Sans', sans-serif; background: var(--surfa
   .wish-row .book-row-actions { flex-basis: 100%; justify-content: flex-start; opacity: 1; }
   .wish-row .book-row-author { display: block; }
 }
+
+/* ─── Universe sidebar + data checks (Series view) ──────────────────── */
+.books-body.has-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem 1.5rem; align-items: start; }
+.books-main { min-width: 0; }
+.series-side[hidden] { display: none; }
+.series-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.side-nav { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.side-head { display: none; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); padding: 0 12px 8px; }
+.side-item { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+  border-radius: 22px; border: 1px solid var(--ctl-border); background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.side-item.on { background: var(--row-tint); border-color: var(--amber-200); font-weight: 600; }
+.side-count { color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.side-checks { background: var(--row-tint); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.side-checks > summary { font-size: 13px; font-weight: 600; cursor: pointer; min-height: 24px; }
+.side-checks ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.check-item { width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; border-radius: 6px; }
+.check-item:hover { color: var(--text); background: var(--surface); }
+.side-more { margin-top: 6px; } .side-more > summary { font-size: 13px; color: var(--text-muted); cursor: pointer; min-height: 32px; }
+.side-ok { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
+.series-none { padding: 1.5rem 0.5rem; color: var(--text-muted); }
+@media (min-width: 1000px) {
+  .books-body.has-side { grid-template-columns: 250px minmax(0, 1fr); }
+  .series-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .side-nav { flex-direction: column; gap: 2px; overflow: visible; }
+  .side-head { display: block; }
+  .side-item { width: 100%; border: 0; border-radius: 8px; padding: 0 12px; }
+  .side-item.on { background: var(--surface-alt, var(--row-tint)); box-shadow: inset 3px 0 0 var(--amber-200); }
+}

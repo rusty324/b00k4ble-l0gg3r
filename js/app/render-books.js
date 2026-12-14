@@ -118,6 +118,9 @@ function render() {
   paintFiltersButton('books');
   const summary = document.getElementById('booksSummary');
   if (summary && viewMode !== 'series') summary.hidden = true;
+  const side = document.getElementById('seriesSide');
+  if (side && viewMode !== 'series') side.hidden = true;
+  document.getElementById('booksBody')?.classList.toggle('has-side', viewMode === 'series');
   const query = searchFold(document.getElementById('searchInput').value).trim();
   const sort  = document.getElementById('sortSelect').value;
 
