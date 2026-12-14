@@ -91,12 +91,14 @@ const olIsbnBody = (isbn, title, subjects) => ({ [`ISBN:${isbn}`]: {
   await page.evaluate(() => { scanKeepGoing = false; });
 
   // ── 4. An old cache entry without subjects is looked up again, once ──
-  const before = asked.length;
+  // Counts /api/books only: the series lookup asks for the edition record too (series-lookup suite).
+  const books_ = () => asked.filter(u => u.includes('/api/books')).length;
+  const before = books_();
   await page.evaluate(() => scanCacheSet('9780439708180', true, { title: 'old', author: '', coverUrl: '', source: 'Open Library' }));
   const relooked = await page.evaluate(() => lookupISBN('9780439708180'));
-  const n1 = asked.length - before;
+  const n1 = books_() - before;
   await page.evaluate(() => lookupISBN('9780439708180'));
-  check('a hit cached before subjects were kept is fetched again, then cached', n1 === 1 && asked.length - before === 1 && relooked.subjects.length > 0, `requests: ${asked.length - before}`);
+  check('a hit cached before subjects were kept is fetched again, then cached', n1 === 1 && books_() - before === 1 && relooked.subjects.length > 0, `requests: ${books_() - before}`);
 
   // ── 5. Open Library title search → pick → genres from the work ──────
   await page.click('#addBtn'); await page.waitForSelector('#modal.open');

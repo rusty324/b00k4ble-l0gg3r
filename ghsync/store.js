@@ -31,6 +31,13 @@ export { ConflictError, NotFoundError, AuthError, NotConfiguredError };
 // A first write held for the app to decide on (see holdFirstMerge). Not a
 // failure: the status stays 'pending' with this as its error, so the UI can
 // say what is waiting.
+// The field a record's per-field edit times travel in (see mergeFields).
+export const STAMPS = '_ts';
+const stampsOf = (r) => {
+  const s = r && r[STAMPS];
+  return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
+};
+
 export class ResolutionNeededError extends Error {
   constructor(collection) {
     super(`${collection}: this device and the data repo differ; choose how to combine them`);
@@ -127,8 +134,14 @@ export function createStore(opts) {
   const lockedPaths = new Set(); // envelopes we couldn't decrypt (no/wrong password)
   const held = new Map();        // path -> { collection, remote, sha, error } awaiting resolve()
   const password = () => localStorage.getItem(PW_KEY) || '';
+  // Passwords this page replaced, kept in memory only. A password change or
+  // removal reads the repo's files before rewriting them (push() merges
+  // first), and those files are still encrypted under the old password.
+  const retired = [];
 
   function setPassword(pw) {
+    const old = password();
+    if (old && old !== pw && !retired.includes(old)) retired.unshift(old);
     if (pw) localStorage.setItem(PW_KEY, pw);
     else localStorage.removeItem(PW_KEY);
   }
@@ -153,18 +166,21 @@ export function createStore(opts) {
   }
 
   // -> { data } on success, { locked: true } when an envelope can't be opened.
+  // `stale: true` marks an envelope that only a retired password opened: its
+  // content is readable, but the file still has to be rewritten.
   async function deserializeFile(path, parsed) {
     if (!isEnvelope(parsed)) {
       lockedPaths.delete(path);
       return { data: parsed };
     }
-    if (password()) {
+    const tries = [password(), ...retired].filter(Boolean);
+    for (const [i, pw] of tries.entries()) {
       try {
-        const data = await decryptJson(parsed, password());
+        const data = await decryptJson(parsed, pw);
         lockedPaths.delete(path);
-        return { data };
+        return i === 0 && pw === password() ? { data } : { data, stale: true };
       } catch {
-        // fall through to locked
+        // try the next one, then fall through to locked
       }
     }
     lockedPaths.add(path);
@@ -285,9 +301,7 @@ export function createStore(opts) {
     await save(collection, get(collection).filter((r) => r.id !== id));
   }
 
-  // opts.rewrite: send this device's file as it is (re-encrypting, seeding a new
-  // repo), without reading the repo's first.
-  async function push(path, collection, opts = {}) {
+  async function push(path, collection) {
     if (!canSync() || !navigator.onLine) {
       setStatus(canSync() ? 'pending' : 'local');
       return;
@@ -299,34 +313,53 @@ export function createStore(opts) {
       if (holdFirstMerge && collection && cache.getSha(path) == null) {
         const first = await holdIfDifferent(path, collection);
         if (first === 'held') return;
-        // Nothing to decide: merge now, which also learns the sha.
-        if (first === 'merge' && opts.rewrite) await mergeRemote(path, collection);
+        // Otherwise the merge below reads it again, and learns the sha.
       }
       // Read before every write. The sha only proves this device's idea of the
       // repo's version, and it is kept in storage that other tabs share and
       // that a long-idle device holds from long ago; the repo's own content is
       // what a write must be reconciled with. The merge only ever ADDS to what
       // the repo has (a deletion is a tombstone), so no write can shrink it.
-      // If the repo already has everything, nothing is sent.
-      if (collection && !opts.rewrite) {
+      // If the repo already has everything, nothing is sent. Re-encrypting
+      // and seeding go through here too: they used to skip this read, and a
+      // page holding an old library wrote it over the repo's.
+      //
+      // What is sent is the merge's result. The cache's copy is preferred
+      // when it holds the same records (a source-backed cache returns them
+      // as the app normalized them), but a source-backed cache need not take
+      // the merged records at all, and then re-reading it would send the
+      // app's old copy after all.
+      const toSend = (merged) => {
+        const c = cache.getData(path);
+        return Array.isArray(c) && sameIds(c, merged) ? c : merged;
+      };
+      // What the repo held before this write, for the push log.
+      let before;
+      let records = null;
+      if (collection) {
         const m = await mergeRemote(path, collection);
+        before = m.remote ?? [];
         if (m.inSync) {
           cache.clearDirty(path);
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
           return;
         }
+        records = toSend(m.merged);
       }
       for (let attempt = 0; attempt < 3; attempt++) {
-        const content = await serializeFile(path, cache.getData(path));
+        const content = await serializeFile(path, records ?? cache.getData(path));
         try {
           const sha = await client.putFile(path, content, cache.getSha(path), `Update ${path}`);
           cache.setSha(path, sha);
           cache.clearDirty(path);
+          logPush(path, collection, before, records ?? cache.getData(path));
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
           return;
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e;
-          await mergeRemote(path, collection);
+          const m = await mergeRemote(path, collection);
+          before = m.remote ?? [];
+          records = toSend(m.merged);
         }
       }
       throw new Error(`Gave up pushing ${path} after repeated conflicts`);
@@ -341,6 +374,99 @@ export function createStore(opts) {
       if (e instanceof AuthError || e instanceof NotFoundError || e instanceof SyntaxError || e?.name === 'ShapeError') setStatus('error', e);
       else setStatus('pending', e); // network or transient: stays queued
     }
+  }
+
+  // ---------- push log ----------
+  // A short record, kept on this device only, of every write it made to the
+  // data repo: when, which file, and how many records that write added,
+  // changed and removed compared with what the repo held just before. It is
+  // what tells, after the fact, which device shrank or reverted a library —
+  // and it survives disconnect() on purpose, since that is when it is wanted.
+  // A tombstone counts as removed; a record coming back from one as added.
+  const LOG_KEY = `${appId}.pushlog`;
+  const LOG_MAX = 100;
+
+  function pushLog() {
+    try {
+      const l = JSON.parse(localStorage.getItem(LOG_KEY));
+      return Array.isArray(l) ? l : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function clearPushLog() {
+    localStorage.removeItem(LOG_KEY);
+  }
+
+  // Live records by id. null when a record has no id to match it by.
+  function liveById(list) {
+    const m = new Map();
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || typeof r !== 'object' || r.id == null) return null;
+      if (!r.deleted) m.set(r.id, JSON.stringify(r));
+    }
+    return m;
+  }
+
+  // -> { added, changed, removed, before, after }; counts are null when the
+  // repo's previous content is unknown (an app-owned path written without a
+  // merge) or records lack ids.
+  function diffCounts(before, after) {
+    const b = before === undefined ? null : liveById(before);
+    const a = liveById(after);
+    const out = { added: null, changed: null, removed: null, before: b ? b.size : null, after: a ? a.size : null };
+    if (!a || !b) return out;
+    out.added = 0; out.changed = 0; out.removed = 0;
+    for (const [id, json] of a) {
+      if (!b.has(id)) out.added++;
+      else if (b.get(id) !== json) out.changed++;
+    }
+    for (const id of b.keys()) if (!a.has(id)) out.removed++;
+    return out;
+  }
+
+  function logPush(path, collection, before, after) {
+    const entry = { at: Date.now(), path, collection: collection || null, ...diffCounts(before, after) };
+    const log = [entry, ...pushLog()].slice(0, LOG_MAX);
+    try {
+      localStorage.setItem(LOG_KEY, JSON.stringify(log));
+    } catch {
+      // Storage is full: the log is a diagnostic, never worth failing a push for.
+    }
+  }
+
+  // ---------- history (the data repo's own commits) ----------
+  // Every push is a commit, so the repo already holds every version of every
+  // file. These read it; putting an old version back is the app's job, since
+  // only the app knows how its records combine (see js/app/sync-history.js).
+
+  // -> [{ sha, date, message }], newest first.
+  async function history(collection, perPage = 30) {
+    const path = files[collection];
+    if (!path) throw new Error(`Unknown collection ${collection}`);
+    return client.listCommits(path, perPage);
+  }
+
+  // The collection's records as they were at commit `ref`, decrypted with the
+  // current password. Throws when the file did not exist then, is not a list,
+  // or is encrypted with a password this device does not have.
+  async function readVersion(collection, ref) {
+    const path = files[collection];
+    if (!path) throw new Error(`Unknown collection ${collection}`);
+    const f = await client.getFile(path, ref);
+    // deserializeFile() records whether the path is locked; an old version
+    // says nothing about the live file, so its lock state is put back.
+    const wasLocked = lockedPaths.has(path);
+    const res = await deserializeFile(path, JSON.parse(f.content));
+    if (wasLocked) lockedPaths.add(path); else lockedPaths.delete(path);
+    if (res.locked) {
+      throw new Error('That version is encrypted with a password this device does not have.');
+    }
+    if (res.data == null) return [];
+    if (!Array.isArray(res.data)) throw new Error(`${path} at that version isn't a list of records.`);
+    const fn = migrate[collection];
+    return fn ? res.data.map(fn) : res.data;
   }
 
   // -> 'held', 'merge' (nothing to decide), or 'usual': a file that is
@@ -395,10 +521,14 @@ export function createStore(opts) {
   // When the edited ids aren't known (seeded, moved, resolved, or queued by
   // an older version) or the repo has no such file, it falls back to that
   // union — nothing local is ever dropped on a guess.
+  // Wherever a record is on both sides, the two are combined field by field
+  // by their edit stamps (mergeFields), so in either case a field edited
+  // later elsewhere is not reverted by this device's copy.
   async function mergeRemote(path, collection) {
     let remote = null;
     let sha = null;
     let remoteEnvelope = false;
+    let remoteStale = false;
     try {
       const f = await client.getFile(path);
       const parsed = JSON.parse(f.content);
@@ -407,6 +537,7 @@ export function createStore(opts) {
       // Locked remote = encrypted under a password we don't have; merging is
       // impossible and overwriting would destroy data. Stay dirty and queued.
       if (res.locked) throw new Error(`Cannot merge ${path}: encrypted with an unknown password`);
+      remoteStale = !!res.stale;
       // A bare `null` (an older version wrote it for an unused collection)
       // counts as no file. Anything else that is not a list is NOT ours to
       // replace: this app's file names are generic and its folder is
@@ -436,11 +567,14 @@ export function createStore(opts) {
     // The one exception: a live record carrying `restoredAt` later than the
     // tombstone is an undone deletion (and a tombstone older than a restore
     // is stale). Anything else, the tombstone wins.
+    // Two live copies of one id are combined field by field (mergeFields):
+    // a field stamped later on one side is that side's, so an edit made
+    // elsewhere survives this device's copy of the same record.
     const put = (r) => {
       const other = byId.get(r.id);
       if (other && other.deleted && !r.deleted && !(r.restoredAt > other.deletedAt)) return;
       if (other && !other.deleted && r.deleted && other.restoredAt > r.deletedAt) return;
-      byId.set(r.id, r);
+      byId.set(r.id, other && !other.deleted && !r.deleted ? mergeFields(r, other) : r);
     };
     if (edited) {
       // An edited id that is no longer here is NOT removed from the repo: a
@@ -458,7 +592,53 @@ export function createStore(opts) {
     if (!same) cache.setData(path, merged);
     cache.setSha(path, sha);
     if (collection && !same) emit({ type: 'changed', collection });
-    return { remote, merged, inSync: !!remote && remoteEnvelope === wantEnvelope && sameRecords(remote, merged) };
+    return {
+      remote,
+      merged,
+      inSync: !!remote && remoteEnvelope === wantEnvelope && !remoteStale && sameRecords(remote, merged),
+    };
+  }
+
+  // The same set of record ids, whatever their content and order.
+  function sameIds(a, b) {
+    if (a.length !== b.length) return false;
+    const ids = new Set(a.map((r) => r?.id));
+    return b.every((r) => ids.has(r?.id));
+  }
+
+  // Per-field edit times. A record may carry `_ts: { field: ms }`, written
+  // by the app for the fields it changed (js/app/state.js stampChanges). Two
+  // live copies of one id then combine field by field: whichever side stamped
+  // a field later has it, so concurrent edits to different fields of one
+  // record both survive, and a stale copy cannot revert a field that was
+  // edited elsewhere. A field neither side stamped (anything last changed
+  // before stamps existed) or stamped at the same time goes to `mine`, which
+  // is exactly the whole-record rule this replaced — so nothing that merged
+  // before merges differently now unless a stamp says it should.
+  // -> `mine` itself when the result is the same as it.
+  function mergeFields(mine, theirs) {
+    const ms = stampsOf(mine);
+    const ts = stampsOf(theirs);
+    if (!ms && !ts) return mine;
+    const out = {};
+    const stamps = {};
+    let theirsWon = false;
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      if (k === STAMPS) continue;
+      const a = ms?.[k] || 0;
+      const b = ts?.[k] || 0;
+      const from = b > a ? theirs : mine;
+      if (from === theirs && JSON.stringify(theirs[k]) !== JSON.stringify(mine[k])) theirsWon = true;
+      // A field absent on the winning side was removed there: it stays out.
+      if (k in from) out[k] = from[k];
+    }
+    for (const k of new Set([...Object.keys(ms || {}), ...Object.keys(ts || {})])) {
+      const t = Math.max(ms?.[k] || 0, ts?.[k] || 0);
+      if (t > 0) stamps[k] = t;
+    }
+    if (!theirsWon && JSON.stringify(stamps) === JSON.stringify(ms || {})) return mine;
+    if (Object.keys(stamps).length) out[STAMPS] = stamps;
+    return out;
   }
 
   // The same records by id and content, whatever their order.
@@ -564,6 +744,12 @@ export function createStore(opts) {
   // Re-upload cached collections to the data repo. `collections` defaults to
   // the encryptable ones, which is what enabling/disabling a password needs;
   // pass all of `files` to seed a freshly-created repo from this browser.
+  // Each goes through push(), so the repo's file is read and merged first and
+  // a file already in the wanted form (encrypted or not, same records) is not
+  // sent. A path that was not dirty is marked as having no edits here: this
+  // device's copy then cannot revert what the repo has, and a page holding
+  // an old copy simply takes the repo's. A path already dirty keeps its
+  // tracked edits (or, untracked, the merge keeps every local record).
   // extraPaths() are rewritten too; when one of them is Actions-owned these
   // migration writes are the documented exception, and a conflict is ignored
   // because the workflow will reconverge on its next run.
@@ -571,8 +757,11 @@ export function createStore(opts) {
     if (!canSync()) return; // local mode, or no repo configured yet
     for (const collection of collections) {
       const path = files[collection];
-      cache.markDirty(path);
-      await push(path, collection, { rewrite: true });
+      if (!cache.isDirty(path)) {
+        cache.markDirty(path);
+        cache.setDirtyIds(path, []);
+      }
+      await push(path, collection);
     }
     for (const path of extraPaths()) {
       const data = cache.getData(path);
@@ -609,6 +798,7 @@ export function createStore(opts) {
     tokens.set('');
     setDataRepo(null);
     setPassword('');
+    retired.length = 0;
     lockedPaths.clear();
     held.clear();
     cache.clearAll();
@@ -647,6 +837,8 @@ export function createStore(opts) {
     // sync
     refresh, flushQueue, rewriteEncryptedFiles, pushAllData, init, disconnect,
     pendingResolutions, resolve,
+    // history
+    pushLog, clearPushLog, history, readVersion,
     // escape hatches for app-owned paths
     client, cache, readFile, writeFile, refreshDir, push,
     serializeFile, deserializeFile, isEncryptedPath,

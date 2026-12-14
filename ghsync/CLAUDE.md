@@ -111,6 +111,16 @@ Returned:
   this device's copy against the held sha and pushes them (or writes nothing
   if they are the remote's own). When it returns false, the write merges at
   once and learns the sha. This app's resolver is `js/app/sync-resolver.js`.
+- History — `pushLog()` → this device's last 100 writes, newest first:
+  `{at, path, collection, added, changed, removed, before, after}`
+  (counts against what the repo held just before, which every collection
+  write reads first; null only for an app-owned path written without a merge.
+  Entries from before password changes and full uploads read first may carry
+  `rewrite: true` and null counts). Kept under `<appId>.pushlog`, and on purpose not
+  cleared by `disconnect()`; `clearPushLog()` empties it. `history(collection)`
+  → the file's commits `[{sha, date, message}]`; `readVersion(collection, sha)`
+  → its records at that commit. Restoring is the app's job
+  (`js/app/sync-history.js`), through an ordinary save.
 - Escape hatches for app-owned paths — `readFile(path)`, `writeFile(path, data)`,
   `refreshDir(dir, nameMatch)` → `{paths, changed}`, `push(path, collection)`,
   `client`, `cache`, `serializeFile`, `deserializeFile`, `isEncryptedPath`, `files`.
@@ -213,10 +223,25 @@ the PUT body.
   before every write and `mergeRemote()` only ever *adds* to it: a record the
   repo has survives unless this device's list carries its tombstone, whatever
   this device's sha, shadow or queue say. If the repo already has everything,
-  nothing is sent. (`rewrite: true` — re-encrypting, seeding — skips the read.)
+  nothing is sent. This holds for re-encrypting (setting, changing or
+  removing the password) and for `pushAllData()` too: they go through the
+  same read and merge, and a path that was not dirty counts as having no local
+  edits, so a stale page takes the repo's copy rather than writing its own.
+  A password change reads the old envelopes with the replaced password, which
+  the store keeps in memory for that page's lifetime (`setPassword`).
+- **Edits reverted by a merge** — two live copies of one id combine field by
+  field in `mergeFields()`: a record's `_ts: { field: ms }` says when each
+  field was last edited, and the later stamp has the field. Unstamped fields
+  and ties go to this device's copy, the whole-record rule from before, so
+  data written before stamps existed merges exactly as it did. The app owns
+  the stamps (`js/app/state.js` `stampChanges`, key `fieldStamps`): it stamps
+  only the fields a save changed, never derived data such as found covers,
+  and strips `_ts` from what it applies.
 - **Undone deletions** — a live record with `restoredAt` later than a
   tombstone's `deletedAt` beats it in `mergeRemote()` (and an older tombstone
   loses to it); a newer delete wins again. The app owns that field
   (`js/app/state.js`, `js/app/undo.js`).
 - **GitHub keeps history** — deleting data in the app does not remove it from
-  earlier commits. Only deleting the data repo really erases it.
+  earlier commits. Only deleting the data repo really erases it. The sync
+  panel's "History & restore" section reads that history (`history()`,
+  `readVersion()`); `sync-history` is its suite.

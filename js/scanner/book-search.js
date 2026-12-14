@@ -234,7 +234,7 @@ async function olSearch(query) {
     if (aud.status === 'fulfilled' && aud.value) out.push(aud.value);
     if (ol.status === 'fulfilled' && ol.value) out.push({
       source: 'ol', title: ol.value.title, author: ol.value.author, year: '',
-      coverUrl: ol.value.coverUrl || '', isbn: id, subjects: ol.value.subjects,
+      coverUrl: ol.value.coverUrl || '', isbn: id, subjects: ol.value.subjects, series: ol.value.series || '',
     });
     if (out.length) return out;
     if (aud.status === 'rejected' && ol.status === 'rejected') throw aud.reason;
@@ -246,7 +246,7 @@ async function olSearch(query) {
     const info = await lookupISBN(isbn);
     return info ? [{
       source: 'ol', title: info.title, author: info.author, year: '',
-      coverUrl: info.coverUrl || '', isbn, subjects: info.subjects,
+      coverUrl: info.coverUrl || '', isbn, subjects: info.subjects, series: info.series || '',
     }] : [];
   }
 
@@ -383,7 +383,7 @@ function olPick(i) {
   if (r.title)  document.getElementById('f-title').value  = r.title;
   if (r.author) document.getElementById('f-author').value = r.author;
   if (r.coverUrl) document.getElementById('f-coverUrl').value = r.coverUrl;
-  if (r.series)   setSeriesFields(r.series);
+  if (r.series)   fillSeriesFromLookup(r.series);
   if (r.kindle) {
     // A Kindle edition: its ASIN goes on an e-book copy (not the print copy a
     // bare ASIN would land on), with a link that opens it in Kindle.
