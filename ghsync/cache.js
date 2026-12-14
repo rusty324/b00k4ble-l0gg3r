@@ -62,9 +62,7 @@ export function createCache(namespace, { source = () => null } = {}) {
     }
   }
 
-  // A tombstone's entry ends in '!': a shadow is also what tells a record that
-  // is gone from one that was deleted on purpose.
-  const shadowValue = (r) => (r && r.deleted ? '!' : '') + hash(JSON.stringify(r));
+  const shadowValue = (r) => hash(JSON.stringify(r));
 
   function writeShadow(path, records) {
     const m = {};
