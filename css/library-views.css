@@ -315,6 +315,16 @@ select.sort-select { font-family: 'DM Sans', sans-serif; background: var(--surfa
 .vol-chip.vol-other { border-style: dashed; }
 .vol-chip:hover { background: var(--gray-50); }
 .vol-chip.selected { outline: 2px solid var(--amber-200); }
+.vol-era { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+/* Sub-series sections inside an expanded series and in the phone sheet */
+.series-sub { padding: 10px 0 14px; border-top: 1px solid var(--border); }
+.series-sub:first-of-type { border-top: 0; }
+.series-sub-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+.series-sub-title { font-family: 'Playfair Display', serif; font-size: 16px; font-weight: 500; margin: 0; color: var(--text); }
+.series-sub .series-strip { margin: 8px 0 4px; }
+.series-sub .vol-chips { margin-top: 8px; }
+.series-sheet-list .series-sub { padding-top: 14px; }
 
 /* The phone sheet */
 .series-sheet { padding-top: 0.75rem; }

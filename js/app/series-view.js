@@ -59,6 +59,7 @@ function seriesEntries(filtered, sort) {
     e.missing = st ? st.missing : [];
     e.ignored = st ? st.ignored : [];
     e.other = e.members.filter(b => !isWholeOwned(b)).length;
+    e.subs = subSections(e);
   }
   const byName = (a, b) => titleSortKey(a.name).localeCompare(titleSortKey(b.name));
   const cmp = {
@@ -70,6 +71,49 @@ function seriesEntries(filtered, sort) {
   entries.sort(cmp);
   _seriesCache = { key: cacheKey, entries };
   return entries;
+}
+
+// ─── sub-series sections ──────────────────────────────────────────────
+// A series whose books carry a `subseries` ("Cosmere" > "The Mistborn Saga #3")
+// gets one section per sub-series, each with its own strip and gaps, counted
+// on the sub-series' own numbers. Books without a sub-series fall in a last,
+// unnamed section. -> null when no book in the series has a sub-series.
+const subNumbers = b => seriesNumbers(splitSeries(b.subseries).number);
+const firstSubNumber = b => { const n = subNumbers(b); return n.length ? Math.min(...n) : Infinity; };
+const isWholeSub = b => subNumbers(b).some(n => Number.isInteger(n) && n >= 1);
+
+function subSections(e) {
+  if (!e.members.some(b => splitSeries(b.subseries).name)) return null;
+  const spell = new Map();                       // display name per sub-series key
+  const groups = new Map();
+  const add = (map, b, name) => {
+    const k = name ? seriesKey(name) : '';
+    if (!map.has(k)) map.set(k, { key: k, name: k ? (spell.get(k) || name) : '', members: [] });
+    map.get(k).members.push(b);
+  };
+  e.all.forEach(b => { const n = splitSeries(b.subseries).name; if (n) { const k = seriesKey(n); if (!spell.has(k)) spell.set(k, n); } });
+  e.members.forEach(b => add(groups, b, splitSeries(b.subseries).name));
+  const inLibrary = new Map();                   // every book of the series, for the gaps
+  e.all.forEach(b => { const k = seriesKey(splitSeries(b.subseries).name); if (k) (inLibrary.get(k) || inLibrary.set(k, []).get(k)).push(b); });
+  const subs = [...groups.values()];
+  for (const g of subs) {
+    g.members.sort((a, b) => firstSubNumber(a) - firstSubNumber(b) || firstNumber(a) - firstNumber(b) || titleSortKey(a.title).localeCompare(titleSortKey(b.title)));
+    const all = g.key ? inLibrary.get(g.key) || g.members : g.members;
+    const have = new Set(), ignored = new Set();
+    all.forEach(b => { subNumbers(b).filter(n => Number.isInteger(n) && n >= 1 && n <= 500).forEach(n => have.add(n)); (b.ignoredGaps || []).forEach(n => ignored.add(n)); });
+    g.have = have;
+    g.max = have.size ? Math.max(...have) : 0;
+    g.missing = []; g.ignored = [];
+    for (let n = 1; n <= g.max; n++) if (!have.has(n)) (ignored.has(n) ? g.ignored : g.missing).push(n);
+    g.other = g.members.filter(b => g.key && !isWholeSub(b)).length;
+    g.read = g.members.filter(b => b.status === 'read').length;
+    g.order = Math.min(...g.members.map(firstNumber));
+  }
+  // The parent's own numbers say nothing when the numbering lives in the sub-series.
+  e.other = subs.reduce((t, g) => t + g.other, 0);
+  e.wholeCount = subs.reduce((t, g) => t + (g.key ? g.members.length - g.other : 0), 0);
+  subs.sort((a, b) => (!a.key) - (!b.key) || a.order - b.order || a.name.localeCompare(b.name));
+  return subs;
 }
 
 // ─── pieces ───────────────────────────────────────────────────────────
@@ -98,6 +142,7 @@ function seriesLabel(e) {
   const total = e.all.length, shown = e.members.length;
   const books = shown === total ? `${shown} book${shown === 1 ? '' : 's'}` : `${shown} of ${total} books`;
   const bits = [`<strong>${books}</strong>`];
+  if (e.subs) { const n = e.subs.filter(g => g.key).length; bits.push(`${n} sub-series`); const gaps = e.subs.reduce((t, g) => t + g.missing.length, 0); if (gaps) bits.push(`${gaps} gap${gaps === 1 ? '' : 's'}`); }
   if (e.max) bits.push(`#1–${e.max}`, e.missing.length ? `${e.missing.length} gap${e.missing.length === 1 ? '' : 's'}` : 'no gaps');
   if (e.other) bits.push(`+${e.other} other`);
   return bits.join(' · ');
@@ -133,10 +178,24 @@ const FMT_BADGE = { physical: ['badge-physical', 'Physical'], ebook: ['badge-ebo
 const formatBadges = members => [...new Set(members.flatMap(b => formatsOf(b)))]
   .map(f => `<span class="badge ${(FMT_BADGE[f] || [''])[0]}">${FMT_BADGE[f] ? `${ico('books', f)} ${FMT_BADGE[f][1]}` : esc(f)}</span>`).join('');
 
-function volumeChip(b) {
-  const n = splitSeries(b.series).number;
-  return `<button type="button" class="vol-chip${isWholeOwned(b) ? '' : ' vol-other'}" data-detail="books:${b.id}">
-      ${n ? `<strong>#${esc(n)}</strong>` : ''}${esc(b.title)}</button>`;
+function volumeChip(b, inSub) {
+  const n = inSub ? splitSeries(b.subseries).number : splitSeries(b.series).number;
+  const whole = inSub ? isWholeSub(b) : isWholeOwned(b);
+  const era = inSub && b.subsubseries ? `<span class="vol-era">${esc(seriesText(b.subsubseries))}</span>` : '';
+  return `<button type="button" class="vol-chip${whole ? '' : ' vol-other'}" data-detail="books:${b.id}">
+      ${n ? `<strong>#${esc(n)}</strong>` : ''}${esc(b.title)}${era}</button>`;
+}
+
+function subSectionHtml(e, g) {
+  return `<section class="series-sub">
+      <div class="series-sub-head">
+        <h3 class="series-sub-title">${esc(g.name || 'Not in a sub-series')}</h3>
+        <span class="series-label"><strong>${g.members.length} book${g.members.length === 1 ? '' : 's'}</strong>${g.max ? ` · #1–${g.max} · ${g.missing.length ? `${g.missing.length} gap${g.missing.length === 1 ? '' : 's'}` : 'no gaps'}` : ''}${g.other ? ` · +${g.other} other` : ''} · ${g.read} read</span>
+      </div>
+      ${g.max ? `<div class="series-strip" role="img" aria-label="${esc(stripLabel(g))}" style="${stripStyle(g)}"></div>
+      <div class="series-gaps">${esc(gapText(g))}</div>` : ''}
+      <div class="vol-chips">${g.members.map(b => volumeChip(b, !!g.key)).join('')}</div>
+    </section>`;
 }
 
 function seriesRow(e) {
@@ -153,7 +212,7 @@ function seriesRow(e) {
   const open = _openSeries.has(e.key) && !phoneWidth();
   const id = 'vols-' + e.key.replace(/[^a-z0-9]+/gi, '-');
   const read = e.members.filter(b => b.status === 'read').length;
-  const whole = e.members.filter(isWholeOwned).length;
+  const whole = e.subs ? e.wholeCount : e.members.filter(isWholeOwned).length;
   return `<div class="series-block${open ? ' open' : ''}">
       <div class="series-row" data-series="${esc(e.key)}">
         ${seriesCover(e)}
@@ -175,7 +234,7 @@ function seriesRow(e) {
           <span>${whole} numbered${e.other ? ` · ${e.other} other (dashed)` : ''}. Tap a volume for its details.</span>
           <button type="button" class="btn" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
         </div>
-        <div class="vol-chips">${e.members.map(volumeChip).join('')}</div>
+        ${e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b)).join('')}</div>`}
         ${seriesStoriesHtml(e.key)}
       </div>` : ''}
     </div>`;
@@ -271,8 +330,24 @@ function openSeriesSheet(key) {
   }
   e.members.filter(b => !seen.has(b.id)).forEach(b => rows.push({ at: firstNumber(b), b }));
   rows.sort((x, y) => x.at - y.at);
-  const sub = b => [isWholeOwned(b) ? '' : 'Companion work', statusLabel('books', b.status),
+  const sub = (b, whole) => [whole ? '' : 'Companion work', statusLabel('books', b.status),
     formatsOf(b).map(f => (FMT_BADGE[f] || [, f])[1]).join(', ')].filter(Boolean).join(' · ');
+  const rowHtml = (r, canAdd = true, numOf = b => splitSeries(b.series).number, whole = isWholeOwned) => r.hit
+        ? `<button type="button" class="vol-row" data-detail="books:${r.hit.book.id}">
+             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.hit.story.title)}"></span>
+             <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${esc(r.hit.number)}</span> ${esc(r.hit.story.title)}</span>
+             <span class="vol-row-sub">In ${esc(r.hit.book.title)}${r.hit.story.read ? ' · Read' : ''}</span></span></button>`
+        : r.b
+        ? `<button type="button" class="vol-row" data-detail="books:${r.b.id}">
+             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.b.title)}"></span>
+             <span class="vol-row-text"><span class="vol-row-title">${numOf(r.b) ? `<span class="vol-row-n">#${esc(numOf(r.b))}</span> ` : ''}${esc(r.b.title)}</span>
+             <span class="vol-row-sub">${esc(sub(r.b, whole(r.b)))}</span></span></button>`
+        : `<div class="vol-row vol-gap${r.ignored ? ' vol-ignored' : ''}">
+             <span class="vol-row-tile" aria-hidden="true">?</span>
+             <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${r.gap}</span> Not in your library</span>
+             <span class="vol-row-sub">${r.ignored ? 'Gap ignored' : 'Numbering gap'}</span></span>
+             ${r.ignored || !canAdd ? '' : `<button type="button" class="btn btn-sm" data-series-add="${r.gap}">Add #${r.gap}</button>`}
+           </div>`;
   document.getElementById('seriesBody').innerHTML = `
     <div class="series-sheet-head">
       ${seriesCover(e, 'series-sheet-cover')}
@@ -289,25 +364,35 @@ function openSeriesSheet(key) {
       <div class="series-strip-ends"><span>#1</span><span class="series-gaps">${esc(gapText(e) || 'No gaps')}</span><span>#${e.max}</span></div>` : ''}
     <button type="button" class="btn series-sheet-select" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
     <div class="series-sheet-list">
-      ${rows.map(r => r.hit
-        ? `<button type="button" class="vol-row" data-detail="books:${r.hit.book.id}">
-             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.hit.story.title)}"></span>
-             <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${esc(r.hit.number)}</span> ${esc(r.hit.story.title)}</span>
-             <span class="vol-row-sub">In ${esc(r.hit.book.title)}${r.hit.story.read ? ' · Read' : ''}</span></span></button>`
-        : r.b
-        ? `<button type="button" class="vol-row" data-detail="books:${r.b.id}">
-             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.b.title)}"></span>
-             <span class="vol-row-text"><span class="vol-row-title">${splitSeries(r.b.series).number ? `<span class="vol-row-n">#${esc(splitSeries(r.b.series).number)}</span> ` : ''}${esc(r.b.title)}</span>
-             <span class="vol-row-sub">${esc(sub(r.b))}</span></span></button>`
-        : `<div class="vol-row vol-gap${r.ignored ? ' vol-ignored' : ''}">
-             <span class="vol-row-tile" aria-hidden="true">?</span>
-             <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${r.gap}</span> Not in your library</span>
-             <span class="vol-row-sub">${r.ignored ? 'Gap ignored' : 'Numbering gap'}</span></span>
-             ${r.ignored ? '' : `<button type="button" class="btn btn-sm" data-series-add="${r.gap}">Add #${r.gap}</button>`}
-           </div>`).join('')}
+      ${e.subs ? e.subs.map(g => sheetSubHtml(g, rowHtml)).join('') : rows.map(r => rowHtml(r)).join('')}
     </div>`;
   document.getElementById('seriesModal').classList.add('open');
   document.querySelector('#seriesBody .series-sheet-close')?.focus();
+}
+
+// One sub-series in the phone sheet: heading, strip, and its volumes with
+// the gaps of its own numbering (no "Add" button there: the add form numbers
+// the series, not the sub-series).
+function sheetSubHtml(g, rowHtml) {
+  const rows = [], seen = new Set();
+  const by = new Map();
+  g.members.forEach(b => subNumbers(b).forEach(n => { if (!by.has(n)) by.set(n, b); }));
+  const ign = new Set(g.ignored);
+  for (let n = 1; n <= g.max; n++) {
+    const b = by.get(n);
+    if (b) { if (!seen.has(b.id)) { rows.push({ at: n, b }); seen.add(b.id); } }
+    else rows.push({ at: n, gap: n, ignored: ign.has(n) });
+  }
+  g.members.filter(b => !seen.has(b.id)).forEach(b => rows.push({ at: firstSubNumber(b), b }));
+  rows.sort((x, y) => x.at - y.at);
+  const numOf = g.key ? b => splitSeries(b.subseries).number : b => splitSeries(b.series).number;
+  const whole = g.key ? isWholeSub : isWholeOwned;
+  return `<section class="series-sub">
+      <div class="series-sub-head"><h3 class="series-sub-title">${esc(g.name || 'Not in a sub-series')}</h3>
+        <span class="series-label"><strong>${g.members.length}</strong> · ${g.read} read${g.max ? ` · ${g.missing.length ? `${g.missing.length} gap${g.missing.length === 1 ? '' : 's'}` : 'no gaps'}` : ''}</span></div>
+      ${g.max ? `<div class="series-strip" role="img" aria-label="${esc(stripLabel(g))}" style="${stripStyle(g)}"></div>` : ''}
+      ${rows.map(r => rowHtml(r, false, numOf, whole)).join('')}
+    </section>`;
 }
 
 function closeSeriesSheet() {
