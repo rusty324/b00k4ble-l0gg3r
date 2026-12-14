@@ -262,7 +262,17 @@ async function lookupISBN(isbn) {
   // A hit cached before subjects were kept has none to offer, so it is
   // looked up again once rather than going without genres for 30 days.
   // Misses (null) are trusted as before.
-  if (cached !== undefined && (cached === null || Array.isArray(cached.subjects))) return cached;
+  if (cached !== undefined && (cached === null || Array.isArray(cached.subjects))) {
+    // A hit cached before series were looked up (or before a Hardcover token
+    // was saved) asks for the series alone, not the whole record again.
+    if (cached && seriesLookupStale(cached)) {
+      const s = await lookupSeries(isbn, cached.subjects);
+      const out = { ...cached, series: s.series || cached.series || '', seriesHc: s.hc };
+      scanCacheSet(isbn, true, out);
+      return out;
+    }
+    return cached;
+  }
 
   try {
     const res = await fetchWithTimeout(`${OPENLIBRARY_ISBN_URL}?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
@@ -277,6 +287,8 @@ async function lookupISBN(isbn) {
           subjects: subjectNames(rec.subjects),
           source: 'Open Library',
         };
+        const s = await lookupSeries(isbn, out.subjects);
+        out.series = s.series; out.seriesHc = s.hc;
         scanCacheSet(isbn, true, out);
         return out;
       }
@@ -298,6 +310,10 @@ async function lookupISBN(isbn) {
           subjects: (v.categories || []).flatMap(c => String(c).split('/')).map(s => s.trim()).filter(Boolean),
           source: 'Google Books',
         };
+        // Open Library may still have an edition record with a series even
+        // when its /api/books answer was empty or failed.
+        const s = await lookupSeries(isbn, []);
+        out.series = s.series; out.seriesHc = s.hc;
         scanCacheSet(isbn, true, out);
         return out;
       }

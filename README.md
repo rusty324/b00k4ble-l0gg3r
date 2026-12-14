@@ -38,11 +38,14 @@ it is `sync.js`.
 
 ## Optional keys
 
-Both are entered under **⋯**, stored only in this browser, and sent only to
+All are entered under **⋯**, stored only in this browser, and sent only to
 the service they belong to:
 
 - **TMDb API key** — film and TV search.
 - **Image recognition key** (Google Gemini) — identifying a cover from a photo.
+- **Hardcover token** — a series number for an ISBN lookup when Open Library
+  has none. Hardcover's docs say personal tokens are not meant for browser use
+  yet, and the token can also change your Hardcover account.
 
 ## Offline
 
