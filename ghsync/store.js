@@ -31,6 +31,13 @@ export { ConflictError, NotFoundError, AuthError, NotConfiguredError };
 // A first write held for the app to decide on (see holdFirstMerge). Not a
 // failure: the status stays 'pending' with this as its error, so the UI can
 // say what is waiting.
+// The field a record's per-field edit times travel in (see mergeFields).
+export const STAMPS = '_ts';
+const stampsOf = (r) => {
+  const s = r && r[STAMPS];
+  return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
+};
+
 export class ResolutionNeededError extends Error {
   constructor(collection) {
     super(`${collection}: this device and the data repo differ; choose how to combine them`);
@@ -415,6 +422,9 @@ export function createStore(opts) {
   // When the edited ids aren't known (seeded, moved, resolved, or queued by
   // an older version) or the repo has no such file, it falls back to that
   // union — nothing local is ever dropped on a guess.
+  // Wherever a record is on both sides, the two are combined field by field
+  // by their edit stamps (mergeFields), so in either case a field edited
+  // later elsewhere is not reverted by this device's copy.
   async function mergeRemote(path, collection) {
     let remote = null;
     let sha = null;
@@ -458,11 +468,14 @@ export function createStore(opts) {
     // The one exception: a live record carrying `restoredAt` later than the
     // tombstone is an undone deletion (and a tombstone older than a restore
     // is stale). Anything else, the tombstone wins.
+    // Two live copies of one id are combined field by field (mergeFields):
+    // a field stamped later on one side is that side's, so an edit made
+    // elsewhere survives this device's copy of the same record.
     const put = (r) => {
       const other = byId.get(r.id);
       if (other && other.deleted && !r.deleted && !(r.restoredAt > other.deletedAt)) return;
       if (other && !other.deleted && r.deleted && other.restoredAt > r.deletedAt) return;
-      byId.set(r.id, r);
+      byId.set(r.id, other && !other.deleted && !r.deleted ? mergeFields(r, other) : r);
     };
     if (edited) {
       // An edited id that is no longer here is NOT removed from the repo: a
@@ -492,6 +505,41 @@ export function createStore(opts) {
     if (a.length !== b.length) return false;
     const ids = new Set(a.map((r) => r?.id));
     return b.every((r) => ids.has(r?.id));
+  }
+
+  // Per-field edit times. A record may carry `_ts: { field: ms }`, written
+  // by the app for the fields it changed (js/app/state.js stampChanges). Two
+  // live copies of one id then combine field by field: whichever side stamped
+  // a field later has it, so concurrent edits to different fields of one
+  // record both survive, and a stale copy cannot revert a field that was
+  // edited elsewhere. A field neither side stamped (anything last changed
+  // before stamps existed) or stamped at the same time goes to `mine`, which
+  // is exactly the whole-record rule this replaced — so nothing that merged
+  // before merges differently now unless a stamp says it should.
+  // -> `mine` itself when the result is the same as it.
+  function mergeFields(mine, theirs) {
+    const ms = stampsOf(mine);
+    const ts = stampsOf(theirs);
+    if (!ms && !ts) return mine;
+    const out = {};
+    const stamps = {};
+    let theirsWon = false;
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      if (k === STAMPS) continue;
+      const a = ms?.[k] || 0;
+      const b = ts?.[k] || 0;
+      const from = b > a ? theirs : mine;
+      if (from === theirs && JSON.stringify(theirs[k]) !== JSON.stringify(mine[k])) theirsWon = true;
+      // A field absent on the winning side was removed there: it stays out.
+      if (k in from) out[k] = from[k];
+    }
+    for (const k of new Set([...Object.keys(ms || {}), ...Object.keys(ts || {})])) {
+      const t = Math.max(ms?.[k] || 0, ts?.[k] || 0);
+      if (t > 0) stamps[k] = t;
+    }
+    if (!theirsWon && JSON.stringify(stamps) === JSON.stringify(ms || {})) return mine;
+    if (Object.keys(stamps).length) out[STAMPS] = stamps;
+    return out;
   }
 
   // The same records by id and content, whatever their order.
