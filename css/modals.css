@@ -536,6 +536,8 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .series-field-row:first-of-type { margin-top: 0; }
 .series-field-row > input:first-child { flex: 1; min-width: 0; }
 .series-field-row .series-num { width: 56px !important; flex-shrink: 0; }
+.series-moves { display: flex; gap: 0.25rem; flex-shrink: 0; }
+.series-moves .btn { min-width: 36px; height: 44px; padding: 0; }
 
 /* ─── Series editor (js/app/series-editor.js) ─────────────────────── */
 .sed-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
