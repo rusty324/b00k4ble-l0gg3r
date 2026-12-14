@@ -213,7 +213,12 @@ the PUT body.
   before every write and `mergeRemote()` only ever *adds* to it: a record the
   repo has survives unless this device's list carries its tombstone, whatever
   this device's sha, shadow or queue say. If the repo already has everything,
-  nothing is sent. (`rewrite: true` — re-encrypting, seeding — skips the read.)
+  nothing is sent. This holds for re-encrypting (setting, changing or
+  removing the password) and for `pushAllData()` too: they go through the
+  same read and merge, and a path that was not dirty counts as having no local
+  edits, so a stale page takes the repo's copy rather than writing its own.
+  A password change reads the old envelopes with the replaced password, which
+  the store keeps in memory for that page's lifetime (`setPassword`).
 - **Undone deletions** — a live record with `restoredAt` later than a
   tombstone's `deletedAt` beats it in `mergeRemote()` (and an older tombstone
   loses to it); a newer delete wins again. The app owns that field

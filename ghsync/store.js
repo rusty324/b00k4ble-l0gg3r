@@ -127,8 +127,14 @@ export function createStore(opts) {
   const lockedPaths = new Set(); // envelopes we couldn't decrypt (no/wrong password)
   const held = new Map();        // path -> { collection, remote, sha, error } awaiting resolve()
   const password = () => localStorage.getItem(PW_KEY) || '';
+  // Passwords this page replaced, kept in memory only. A password change or
+  // removal reads the repo's files before rewriting them (push() merges
+  // first), and those files are still encrypted under the old password.
+  const retired = [];
 
   function setPassword(pw) {
+    const old = password();
+    if (old && old !== pw && !retired.includes(old)) retired.unshift(old);
     if (pw) localStorage.setItem(PW_KEY, pw);
     else localStorage.removeItem(PW_KEY);
   }
@@ -153,18 +159,21 @@ export function createStore(opts) {
   }
 
   // -> { data } on success, { locked: true } when an envelope can't be opened.
+  // `stale: true` marks an envelope that only a retired password opened: its
+  // content is readable, but the file still has to be rewritten.
   async function deserializeFile(path, parsed) {
     if (!isEnvelope(parsed)) {
       lockedPaths.delete(path);
       return { data: parsed };
     }
-    if (password()) {
+    const tries = [password(), ...retired].filter(Boolean);
+    for (const [i, pw] of tries.entries()) {
       try {
-        const data = await decryptJson(parsed, password());
+        const data = await decryptJson(parsed, pw);
         lockedPaths.delete(path);
-        return { data };
+        return i === 0 && pw === password() ? { data } : { data, stale: true };
       } catch {
-        // fall through to locked
+        // try the next one, then fall through to locked
       }
     }
     lockedPaths.add(path);
@@ -285,9 +294,7 @@ export function createStore(opts) {
     await save(collection, get(collection).filter((r) => r.id !== id));
   }
 
-  // opts.rewrite: send this device's file as it is (re-encrypting, seeding a new
-  // repo), without reading the repo's first.
-  async function push(path, collection, opts = {}) {
+  async function push(path, collection) {
     if (!canSync() || !navigator.onLine) {
       setStatus(canSync() ? 'pending' : 'local');
       return;
@@ -299,25 +306,38 @@ export function createStore(opts) {
       if (holdFirstMerge && collection && cache.getSha(path) == null) {
         const first = await holdIfDifferent(path, collection);
         if (first === 'held') return;
-        // Nothing to decide: merge now, which also learns the sha.
-        if (first === 'merge' && opts.rewrite) await mergeRemote(path, collection);
+        // Otherwise the merge below reads it again, and learns the sha.
       }
       // Read before every write. The sha only proves this device's idea of the
       // repo's version, and it is kept in storage that other tabs share and
       // that a long-idle device holds from long ago; the repo's own content is
       // what a write must be reconciled with. The merge only ever ADDS to what
       // the repo has (a deletion is a tombstone), so no write can shrink it.
-      // If the repo already has everything, nothing is sent.
-      if (collection && !opts.rewrite) {
+      // If the repo already has everything, nothing is sent. Re-encrypting
+      // and seeding go through here too: they used to skip this read, and a
+      // page holding an old library wrote it over the repo's.
+      //
+      // What is sent is the merge's result. The cache's copy is preferred
+      // when it holds the same records (a source-backed cache returns them
+      // as the app normalized them), but a source-backed cache need not take
+      // the merged records at all, and then re-reading it would send the
+      // app's old copy after all.
+      const toSend = (merged) => {
+        const c = cache.getData(path);
+        return Array.isArray(c) && sameIds(c, merged) ? c : merged;
+      };
+      let records = null;
+      if (collection) {
         const m = await mergeRemote(path, collection);
         if (m.inSync) {
           cache.clearDirty(path);
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
           return;
         }
+        records = toSend(m.merged);
       }
       for (let attempt = 0; attempt < 3; attempt++) {
-        const content = await serializeFile(path, cache.getData(path));
+        const content = await serializeFile(path, records ?? cache.getData(path));
         try {
           const sha = await client.putFile(path, content, cache.getSha(path), `Update ${path}`);
           cache.setSha(path, sha);
@@ -326,7 +346,7 @@ export function createStore(opts) {
           return;
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e;
-          await mergeRemote(path, collection);
+          records = toSend((await mergeRemote(path, collection)).merged);
         }
       }
       throw new Error(`Gave up pushing ${path} after repeated conflicts`);
@@ -399,6 +419,7 @@ export function createStore(opts) {
     let remote = null;
     let sha = null;
     let remoteEnvelope = false;
+    let remoteStale = false;
     try {
       const f = await client.getFile(path);
       const parsed = JSON.parse(f.content);
@@ -407,6 +428,7 @@ export function createStore(opts) {
       // Locked remote = encrypted under a password we don't have; merging is
       // impossible and overwriting would destroy data. Stay dirty and queued.
       if (res.locked) throw new Error(`Cannot merge ${path}: encrypted with an unknown password`);
+      remoteStale = !!res.stale;
       // A bare `null` (an older version wrote it for an unused collection)
       // counts as no file. Anything else that is not a list is NOT ours to
       // replace: this app's file names are generic and its folder is
@@ -458,7 +480,18 @@ export function createStore(opts) {
     if (!same) cache.setData(path, merged);
     cache.setSha(path, sha);
     if (collection && !same) emit({ type: 'changed', collection });
-    return { remote, merged, inSync: !!remote && remoteEnvelope === wantEnvelope && sameRecords(remote, merged) };
+    return {
+      remote,
+      merged,
+      inSync: !!remote && remoteEnvelope === wantEnvelope && !remoteStale && sameRecords(remote, merged),
+    };
+  }
+
+  // The same set of record ids, whatever their content and order.
+  function sameIds(a, b) {
+    if (a.length !== b.length) return false;
+    const ids = new Set(a.map((r) => r?.id));
+    return b.every((r) => ids.has(r?.id));
   }
 
   // The same records by id and content, whatever their order.
@@ -564,6 +597,12 @@ export function createStore(opts) {
   // Re-upload cached collections to the data repo. `collections` defaults to
   // the encryptable ones, which is what enabling/disabling a password needs;
   // pass all of `files` to seed a freshly-created repo from this browser.
+  // Each goes through push(), so the repo's file is read and merged first and
+  // a file already in the wanted form (encrypted or not, same records) is not
+  // sent. A path that was not dirty is marked as having no edits here: this
+  // device's copy then cannot revert what the repo has, and a page holding
+  // an old copy simply takes the repo's. A path already dirty keeps its
+  // tracked edits (or, untracked, the merge keeps every local record).
   // extraPaths() are rewritten too; when one of them is Actions-owned these
   // migration writes are the documented exception, and a conflict is ignored
   // because the workflow will reconverge on its next run.
@@ -571,8 +610,11 @@ export function createStore(opts) {
     if (!canSync()) return; // local mode, or no repo configured yet
     for (const collection of collections) {
       const path = files[collection];
-      cache.markDirty(path);
-      await push(path, collection, { rewrite: true });
+      if (!cache.isDirty(path)) {
+        cache.markDirty(path);
+        cache.setDirtyIds(path, []);
+      }
+      await push(path, collection);
     }
     for (const path of extraPaths()) {
       const data = cache.getData(path);
@@ -609,6 +651,7 @@ export function createStore(opts) {
     tokens.set('');
     setDataRepo(null);
     setPassword('');
+    retired.length = 0;
     lockedPaths.clear();
     held.clear();
     cache.clearAll();
