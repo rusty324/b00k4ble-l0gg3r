@@ -32,7 +32,7 @@ function resolveKey(collection, r) {
 function stableJson(v) {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
   if (v && typeof v === 'object') {
-    return `{${Object.keys(v).filter(k => k !== '_searchStr' && v[k] !== undefined).sort()
+    return `{${Object.keys(v).filter(k => k !== '_searchStr' && k !== '_ts' && v[k] !== undefined).sort()
       .map(k => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
   }
   return JSON.stringify(v);
@@ -61,7 +61,7 @@ function changedFields(collection, l, r) {
   const spec = SYNC_COLLECTIONS[collection];
   const a = spec ? spec.normalize(l) : l, b = spec ? spec.normalize(r) : r;
   return [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    .filter(k => k !== '_searchStr' && stableJson(a[k]) !== stableJson(b[k]));
+    .filter(k => k !== '_searchStr' && k !== '_ts' && stableJson(a[k]) !== stableJson(b[k]));
 }
 
 // Asked by ghsync before the first write of a collection to a repo that has
@@ -77,16 +77,25 @@ function syncNeedsDecision(collection, local, remote) {
 function resolvedRecords(collection, local, remote, choice) {
   if (choice.mode === 'repo') return remote;
   const L = new Map(local.map(r => [r.id, r]));
+  const R = new Map(remote.map(r => [r.id, r]));
+  const now = Date.now();
+  // This device's copy, chosen over the repo's: its differing fields are
+  // stamped as edited now, or the repo's later stamps on them would win them
+  // back in the merge that follows (ghsync/store.js mergeFields).
+  const chosen = (l, r) => {
+    if (!r || l.deleted || r.deleted || resolveKey(collection, l) === resolveKey(collection, r)) return l;
+    const ts = { ...(l._ts || {}) };
+    for (const f of changedFields(collection, l, r)) ts[f] = Math.max(now, (ts[f] || 0) + 1, ((r._ts || {})[f] || 0) + 1);
+    return { ...l, _ts: ts };
+  };
   if (choice.mode === 'device') {
-    const now = Date.now();
-    return [...local, ...remote.filter(r => !r.deleted && !L.has(r.id))
+    return [...local.map(l => chosen(l, R.get(l.id))), ...remote.filter(r => !r.deleted && !L.has(r.id))
       .map(r => ({ id: r.id, deleted: true, deletedAt: now }))];
   }
-  const R = new Set(remote.map(r => r.id));
   const out = remote.map(r => {
     const l = L.get(r.id);
     if (!l || resolveKey(collection, l) === resolveKey(collection, r)) return r;
-    return choice.pick[r.id] === 'device' ? l : r;
+    return choice.pick[r.id] === 'device' ? chosen(l, r) : r;
   });
   for (const l of local) if (!R.has(l.id)) out.push(l);
   return out;
