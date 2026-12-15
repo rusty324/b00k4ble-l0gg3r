@@ -81,8 +81,10 @@ function renderGames(listOnly = false) {
   if (gameSearch.trim()) items = items.filter(g => matchesAll(gameSearchText(g), gameSearch));
 
   // Sort
+  const updated = gameSort === 'updated-desc' ? byUpdated('games') : null;
   items = [...items].sort((a, b) => {
     switch (gameSort) {
+      case 'updated-desc': return updated(a, b);
       case 'title-asc':   return titleSortKey(a.title).localeCompare(titleSortKey(b.title));
       case 'title-desc':  return titleSortKey(b.title).localeCompare(titleSortKey(a.title));
       case 'rating-desc': return (b.rating || 0) - (a.rating || 0);
@@ -108,6 +110,7 @@ function renderGames(listOnly = false) {
   const sortSelect = `<select class="sort-select" aria-label="Sort video games" onchange="setGameSort(this.value)">
     <option value="added-desc"${gameSort==='added-desc'?' selected':''}>Newest added</option>
     <option value="added-asc"${gameSort==='added-asc'?' selected':''}>Oldest added</option>
+    <option value="updated-desc"${gameSort==='updated-desc'?' selected':''}>Recently updated</option>
     <option value="title-asc"${gameSort==='title-asc'?' selected':''}>Title A–Z</option>
     <option value="title-desc"${gameSort==='title-desc'?' selected':''}>Title Z–A</option>
     <option value="rating-desc"${gameSort==='rating-desc'?' selected':''}>Rating ↓</option>
