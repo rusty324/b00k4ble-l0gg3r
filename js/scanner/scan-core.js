@@ -262,7 +262,9 @@ async function lookupISBN(isbn) {
   // A hit cached before subjects were kept has none to offer, so it is
   // looked up again once rather than going without genres for 30 days.
   // Misses (null) are trusted as before.
-  if (cached !== undefined && (cached === null || Array.isArray(cached.subjects))) {
+  // A hit cached before subtitles were kept apart has its subtitle baked
+  // into the title, so it is looked up again too.
+  if (cached !== undefined && (cached === null || (Array.isArray(cached.subjects) && 'subtitle' in cached))) {
     // A hit cached before series were looked up (or before a Hardcover token
     // was saved) asks for the series alone, not the whole record again.
     if (cached && seriesLookupStale(cached)) {
@@ -281,7 +283,8 @@ async function lookupISBN(isbn) {
       const rec = data[`ISBN:${isbn}`];   // a miss returns {}, not a 404
       if (rec && rec.title) {
         const out = {
-          title: rec.title + (rec.subtitle ? `: ${rec.subtitle}` : ''),
+          title: String(rec.title),
+          subtitle: rec.subtitle ? String(rec.subtitle).trim() : '',
           author: (rec.authors || []).map(a => a.name).filter(Boolean).join(', '),
           coverUrl: (rec.cover && (rec.cover.medium || rec.cover.large)) || '',
           subjects: subjectNames(rec.subjects),
@@ -302,7 +305,8 @@ async function lookupISBN(isbn) {
       const v = data.items && data.items[0] && data.items[0].volumeInfo;
       if (v && v.title) {
         const out = {
-          title: v.title + (v.subtitle ? `: ${v.subtitle}` : ''),
+          title: String(v.title),
+          subtitle: v.subtitle ? String(v.subtitle).trim() : '',
           author: (v.authors || []).join(', '),
           // imageLinks come back as http:// — GitHub Pages blocks mixed content
           coverUrl: ((v.imageLinks && v.imageLinks.thumbnail) || '').replace(/^http:/, 'https:'),

@@ -37,7 +37,7 @@ function detailBook(b) {
   return {
     series: seriesPanel(b),
     cover: b.coverUrl || (_coverCache[b.id] && !['none', 'pending'].includes(_coverCache[b.id]) ? _coverCache[b.id] : ''),
-    title: b.title, sub: b.author,
+    title: b.title, subtitle: b.subtitle, sub: b.author,
     badges: `<span class="badge ${statusClass('books', b.status)}">${esc(status)}</span>${detailStars(b.rating)}`,
     facts: [
       fact('Narrated by', esc(bookNarrator(b))),
@@ -160,6 +160,7 @@ function openDetail(kind, id) {
         : `<div class="detail-cover detail-cover-none" aria-hidden="true">${kind === 'games' ? '🎮' : kind === 'media' ? '🎬' : esc((d.title || '?')[0].toUpperCase())}</div>`}
       <div class="detail-headtext">
         <h2 class="detail-title" id="detailTitle">${esc(d.title)}</h2>
+        ${d.subtitle ? `<div class="detail-subtitle">${esc(d.subtitle)}</div>` : ''}
         ${d.sub ? `<div class="detail-sub">${esc(d.sub)}</div>` : ''}
         <div class="detail-badges">${d.badges}</div>
       </div>

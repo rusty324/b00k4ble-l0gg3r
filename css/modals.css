@@ -295,6 +295,8 @@ label:has(> input[type="checkbox"]:focus):not(:hover) { outline: 2px solid var(-
 @media (min-width: 640px) { .detail-head { gap: 1.5rem; } .detail-cover { width: 150px; flex-basis: 150px; } .detail-title { font-size: 1.75rem; } }
 .detail-title { font-family: 'Playfair Display', serif; font-size: 1.35rem; font-weight: 500; line-height: 1.25;
                 margin: 0 0 0.25rem; color: var(--amber-900); overflow-wrap: anywhere; }
+.detail-subtitle { font-family: 'Playfair Display', serif; font-style: italic; font-size: 1rem; line-height: 1.3;
+                   margin: -0.1rem 0 0.35rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .detail-sub { font-size: 14px; color: var(--text-muted); margin-bottom: 0.5rem; overflow-wrap: anywhere; }
 .detail-badges { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .detail-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1rem; margin: 0 0 1rem;

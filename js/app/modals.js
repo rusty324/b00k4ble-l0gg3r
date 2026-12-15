@@ -8,7 +8,7 @@ function openAddModal() {
   currentRating = 0;
   document.getElementById('modalTitle').textContent = 'Add a book';
 
-  ['f-title', 'f-author', 'f-series', 'f-seriesIndex', 'f-notes', 'f-coverUrl', 'f-ol', 'f-finished']
+  ['f-title', 'f-subtitle', 'f-author', 'f-series', 'f-seriesIndex', 'f-notes', 'f-coverUrl', 'f-ol', 'f-finished']
     .forEach(id => document.getElementById(id).value = '');
   paintCoverPreview('f-coverUrl');
   setGenreValues('f-genre', []);
@@ -38,6 +38,7 @@ function openEditModal(id) {
 
   document.getElementById('modalTitle').textContent = 'Edit book';
   document.getElementById('f-title').value  = b.title;
+  document.getElementById('f-subtitle').value = b.subtitle || '';
   document.getElementById('f-author').value = b.author || '';
   document.getElementById('f-finished').value = b.finished || '';
   setSeriesFields(b.series);
@@ -175,6 +176,7 @@ function saveBook() {
   const title = document.getElementById('f-title').value.trim();
   if (!title) { document.getElementById('f-title').focus(); return; }
 
+  const subtitle   = document.getElementById('f-subtitle').value.trim();
   const author     = document.getElementById('f-author').value.trim();
   const seriesName = canonicalSeriesName(document.getElementById('f-series').value.trim(), editingId);
   const seriesIdx  = document.getElementById('f-seriesIndex').value.trim();
@@ -209,11 +211,11 @@ function saveBook() {
     if (i !== -1) {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
-      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
+      books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, subtitle, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
         ...(sameSeries ? {} : { ignoredGaps: [] }) });
     }
   } else {
-    books.push(normalizeBook({ id: newId(), title, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
+    books.push(normalizeBook({ id: newId(), title, subtitle, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
   }
 
   save();
@@ -545,15 +547,16 @@ function deleteMediaItem(id) {
 // hardback and a signed copy, say) is legitimate. Edits are not checked.
 const DUP_FORMS = {
   books: {
-    note: 'f-dup', fields: ['f-title', 'f-author'],
+    note: 'f-dup', fields: ['f-title', 'f-subtitle', 'f-author'],
     adding: () => editingId === null,
     draft: () => ({
       title:  document.getElementById('f-title').value,
+      subtitle: document.getElementById('f-subtitle').value,
       author: document.getElementById('f-author').value,
       copies: bookCopiesForSave(),
       isbn:   pendingScanCode || '',
     }),
-    describe: b => `“${b.title}”${b.author ? ` by ${b.author}` : ''}`,
+    describe: b => `“${fullTitle(b)}”${b.author ? ` by ${b.author}` : ''}`,
     open: id => { closeModal(); openEditModal(id); },
   },
   // The wishlist: a book already in the library (or inside a box set there),

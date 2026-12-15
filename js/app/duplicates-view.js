@@ -22,7 +22,7 @@ const notDupOf = r => new Set(Array.isArray(r.notDuplicateOf) ? r.notDuplicateOf
 // The keys that can make two records the same, so only records sharing one
 // are ever compared — a library of thousands is not compared pairwise.
 function dupBuckets(kind, r) {
-  const tk = dupTitleKey(r.title);
+  const tk = dupTitleKey(fullTitle(r));
   switch (kind) {
     case 'books':    return [...[...bookIsbns(r)].map(x => `i:${x}`), ...[...bookAsins(r)].map(x => `a:${x}`), tk && `t:${tk}`];
     case 'media':    return [r.tmdbId != null && `m:${r.type}:${r.tmdbId}`, tk && `t:${r.type}:${tk}`];
@@ -40,7 +40,7 @@ function dupMinScore() {
 }
 
 // The title a record is compared on (a game's without its edition).
-const dupFuzzyKey = (kind, r) => dupTitleKey(kind === 'games' ? splitEdition(r.title).base : r.title);
+const dupFuzzyKey = (kind, r) => dupTitleKey(kind === 'games' ? splitEdition(r.title).base : fullTitle(r));
 
 // Pairs worth scoring: those sharing an exact key (dupBuckets), and those
 // whose titles share enough three-letter runs to be a near-miss. A run that
