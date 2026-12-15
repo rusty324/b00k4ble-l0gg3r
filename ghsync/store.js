@@ -51,6 +51,26 @@ export function describeShape(data) {
   return `a JSON object with ${keys.length === 1 ? 'the key' : 'the keys'} ${shown}${keys.length > 6 ? ', …' : ''}`;
 }
 
+// A repo file's text as JSON. One that will not parse is reported in words a
+// person can act on, still as a SyntaxError so every caller treats it as the
+// unretryable failure it is (and none ever writes over it). A file that ends
+// mid-value was most likely cut off; the repo's history holds the versions
+// before that.
+export function parseRepoFile(path, text) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    const bytes = new TextEncoder().encode(text).length;
+    const tail = String(text).trimEnd();
+    const cut = tail && !/[\]}]$/.test(tail);
+    throw new SyntaxError(cut
+      ? `${path} in the data repo looks cut off: it ends mid-record after ${bytes} bytes. `
+        + 'Nothing was written over it. Restore an earlier version of it from the repo history.'
+      : `${path} in the data repo isn't valid JSON (${bytes} bytes; ${e.message}). Nothing was written over it.`);
+  }
+}
+
 export class ResolutionNeededError extends Error {
   constructor(collection) {
     super(`${collection}: this device and the data repo differ; choose how to combine them`);
@@ -480,7 +500,7 @@ export function createStore(opts) {
     // deserializeFile() records whether the path is locked; an old version
     // says nothing about the live file, so its lock state is put back.
     const wasLocked = lockedPaths.has(path);
-    const res = await deserializeFile(path, JSON.parse(f.content));
+    const res = await deserializeFile(path, parseRepoFile(path, f.content));
     if (wasLocked) lockedPaths.add(path); else lockedPaths.delete(path);
     if (res.locked) {
       throw new Error('That version is encrypted with a password this device does not have.');
@@ -504,7 +524,7 @@ export function createStore(opts) {
       if (e instanceof NotFoundError) return 'usual';
       throw e;
     }
-    const res = await deserializeFile(path, JSON.parse(f.content));
+    const res = await deserializeFile(path, parseRepoFile(path, f.content));
     if (res.locked || !Array.isArray(res.data)) return 'usual';
     if (!holdFirstMerge(collection, cache.getData(path) ?? [], res.data)) return 'merge';
     const error = new ResolutionNeededError(collection);
@@ -555,7 +575,7 @@ export function createStore(opts) {
     let remoteStale = false;
     try {
       const f = await client.getFile(path);
-      const parsed = JSON.parse(f.content);
+      const parsed = parseRepoFile(path, f.content);
       remoteEnvelope = isEnvelope(parsed);
       const res = await deserializeFile(path, parsed);
       // Locked remote = encrypted under a password we don't have; merging is
@@ -697,7 +717,7 @@ export function createStore(opts) {
         try {
           const { content, sha } = await client.getFile(path);
           if (sha !== cache.getSha(path)) {
-            const res = await deserializeFile(path, JSON.parse(content));
+            const res = await deserializeFile(path, parseRepoFile(path, content));
             if (res.locked) {
               // Keep the old cache and old sha so we retry once unlocked.
               emit({ type: 'sync-status', status, error: lastError });
@@ -769,7 +789,7 @@ export function createStore(opts) {
       paths.push(entry.path);
       if (cache.isDirty(entry.path) || entry.sha === cache.getSha(entry.path)) continue;
       const { content, sha } = await client.getFile(entry.path);
-      const res = await deserializeFile(entry.path, JSON.parse(content));
+      const res = await deserializeFile(entry.path, parseRepoFile(entry.path, content));
       if (res.locked) {
         emit({ type: 'sync-status', status, error: lastError });
         continue;

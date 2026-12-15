@@ -127,6 +127,23 @@ async function newDevice(browser, gh) {
   check('a write never replaces that file', gh2.latest(BOOKS).text === foreign && repo2[BOOKS].length === 1);
   check('no page errors (foreign file)', d2.errors.length === 0, d2.errors.join(' | '));
 
+  await d2.ctx.close();
+
+  // ── 3. A file cut off mid-record: reported, never written over ──────
+  const repo3 = {};
+  const gh3 = fakeGithub(repo3);
+  const cut = J(many.slice(0, 5), null, 2).slice(0, 2000);
+  gh3.commit(BOOKS, cut);
+  const d3 = await newDevice(browser, gh3);
+  const st3 = await d3.page.evaluate(() => { const s = ghStore.syncStatus(); return { status: s.status, msg: s.error?.message }; });
+  check('a cut-off file is reported as cut off, with where it ends',
+    st3.status === 'error' && /looks cut off: it ends mid-record after 2000 bytes/.test(st3.msg) && /Restore an earlier version/.test(st3.msg), J(st3));
+  await d3.page.evaluate(d => { books.push(normalizeBook(d)); save(); }, { id: 43, title: 'Mine', author: 'Me', status: 'want', formats: ['ebook'] });
+  await d3.page.waitForTimeout(2000);
+  check('a device with its own books never writes over a file it could not parse',
+    gh3.latest(BOOKS).text === cut && repo3[BOOKS].length === 1);
+  check('no page errors (cut-off file)', d3.errors.length === 0, d3.errors.join(' | '));
+
   await browser.close();
   process.exit(finish() ? 1 : 0);
 })().catch(crash);
