@@ -19,8 +19,10 @@ function renderWishlist(listOnly = false) {
   }
 
   // Sort
+  const updated = wishlistSort === 'updated-desc' ? byUpdated('wishlist') : null;
   items = [...items].sort((a, b) => {
     switch (wishlistSort) {
+      case 'updated-desc': return updated(a, b);
       case 'title-desc':  return titleSortKey(b.title).localeCompare(titleSortKey(a.title));
       case 'added-desc':  return b.id - a.id;
       case 'added-asc':   return a.id - b.id;
@@ -36,6 +38,7 @@ function renderWishlist(listOnly = false) {
     <option value="title-desc"${wishlistSort==='title-desc'?' selected':''}>Title Z–A</option>
     <option value="added-desc"${wishlistSort==='added-desc'?' selected':''}>Newest added</option>
     <option value="added-asc"${wishlistSort==='added-asc'?' selected':''}>Oldest added</option>
+    <option value="updated-desc"${wishlistSort==='updated-desc'?' selected':''}>Recently updated</option>
   </select>`;
 
   const toolbar = `<div style="margin-bottom:1rem">
