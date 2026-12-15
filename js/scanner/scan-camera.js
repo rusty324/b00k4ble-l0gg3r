@@ -218,6 +218,7 @@ function openPrefilledForm(code, info, isBookPath) {
     fillBookCopy({ format: 'physical', isbn: code });
     if (info) {
       document.getElementById('f-title').value  = info.title  || '';
+      document.getElementById('f-subtitle').value = info.subtitle || '';
       document.getElementById('f-author').value = info.author || '';
       if (info.coverUrl) document.getElementById('f-coverUrl').value = info.coverUrl;
       addGenreValues('f-genre', genresFromSubjects(info.subjects));
@@ -226,7 +227,8 @@ function openPrefilledForm(code, info, isBookPath) {
   } else {
     openWishlistModal(null);
     if (info) {
-      document.getElementById('wl-title').value  = info.title  || '';
+      // The wishlist has no subtitle field: it stays with the title there.
+      document.getElementById('wl-title').value  = fullTitle(info);
       document.getElementById('wl-author').value = info.author || '';
     }
     setRadio('wl-type', 'book');
@@ -242,7 +244,7 @@ function quickAddScanned(code, info, isBookPath) {
 
   if (activeTab === 'books') {
     const b = normalizeBook({
-      id: newId(), title: info.title, author: info.author || '', series: info.series || '',
+      id: newId(), title: info.title, subtitle: info.subtitle || '', author: info.author || '', series: info.series || '',
       genre: genresFromSubjects(info.subjects), formats: ['physical'], status: 'want', notes: '',
       rating: 0, coverUrl: info.coverUrl || '', isbn: code,
     });
@@ -252,7 +254,7 @@ function quickAddScanned(code, info, isBookPath) {
   } else {
     const w = normalizeWishlistItem({
       id: newId(), type: 'book',
-      title: info.title, creator: info.author || '', notes: '',
+      title: fullTitle(info), creator: info.author || '', notes: '',
       isbn: code,
     });
     bookWishlist.push(w);

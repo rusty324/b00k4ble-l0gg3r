@@ -153,6 +153,7 @@ function pickIdentifyResult(i) {
   if (_identifyTarget === 'books') {
     openAddModal();
     document.getElementById('f-title').value  = r.title;
+    document.getElementById('f-subtitle').value = r.subtitle || '';
     document.getElementById('f-author').value = r.author || '';
     if (r.coverUrl) document.getElementById('f-coverUrl').value = r.coverUrl;
     // An ISBN from Open Library gives this book the same duplicate detection

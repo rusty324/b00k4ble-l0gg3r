@@ -128,6 +128,7 @@ async function lookupASIN(raw) {
   return {
     source: 'audible',
     title: String(book.title || ''),
+    subtitle: book.subtitle ? String(book.subtitle).trim() : '',
     author: authors.join(', '),
     narrator: (book.narrators || []).map(n => n.name).filter(Boolean).join(', '),
     year: book.releaseDate ? String(book.releaseDate).slice(0, 4) : '',
@@ -142,12 +143,12 @@ async function lookupASIN(raw) {
 // A Kindle (or other Amazon) id in Open Library, which records Amazon ids on
 // the editions it knows — patchy for Kindle-only books, so a miss is normal.
 async function lookupAmazonId(asin) {
-  const params = new URLSearchParams({ q: `id_amazon:${asin}`, limit: '3', fields: 'key,title,author_name,first_publish_year,cover_i,isbn' });
+  const params = new URLSearchParams({ q: `id_amazon:${asin}`, limit: '3', fields: 'key,title,subtitle,author_name,first_publish_year,cover_i,isbn' });
   const res = await fetchWithTimeout(`${OPENLIBRARY_SEARCH_URL}?${params}`);
   if (!res.ok) throw new Error(`Open Library error (HTTP ${res.status})`);
   const d = ((await res.json()).docs || []).find(x => x.title);
   return d ? {
-    source: 'ol', kindle: true, asin, title: String(d.title), author: (d.author_name || [])[0] || '',
+    source: 'ol', kindle: true, asin, title: String(d.title), subtitle: d.subtitle ? String(d.subtitle).trim() : '', author: (d.author_name || [])[0] || '',
     year: d.first_publish_year ? String(d.first_publish_year) : '',
     coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', key: d.key || '',
   } : null;
@@ -233,7 +234,7 @@ async function olSearch(query) {
     const out = [];
     if (aud.status === 'fulfilled' && aud.value) out.push(aud.value);
     if (ol.status === 'fulfilled' && ol.value) out.push({
-      source: 'ol', title: ol.value.title, author: ol.value.author, year: '',
+      source: 'ol', title: ol.value.title, subtitle: ol.value.subtitle || '', author: ol.value.author, year: '',
       coverUrl: ol.value.coverUrl || '', isbn: id, subjects: ol.value.subjects, series: ol.value.series || '',
     });
     if (out.length) return out;
@@ -245,14 +246,14 @@ async function olSearch(query) {
     const isbn = q.replace(/[^0-9Xx]/g, '');
     const info = await lookupISBN(isbn);
     return info ? [{
-      source: 'ol', title: info.title, author: info.author, year: '',
+      source: 'ol', title: info.title, subtitle: info.subtitle || '', author: info.author, year: '',
       coverUrl: info.coverUrl || '', isbn, subjects: info.subjects, series: info.series || '',
     }] : [];
   }
 
   const params = new URLSearchParams({
     q, limit: '8',
-    fields: 'key,title,author_name,first_publish_year,cover_i,isbn',
+    fields: 'key,title,subtitle,author_name,first_publish_year,cover_i,isbn',
   });
   const res = await fetchWithTimeout(`${OPENLIBRARY_SEARCH_URL}?${params}`);
   if (!res.ok) throw new Error(`Open Library error (HTTP ${res.status})`);
@@ -261,6 +262,7 @@ async function olSearch(query) {
   const mapped = (data.docs || []).map(d => ({
     source: 'ol',
     title: String(d.title || ''),
+    subtitle: d.subtitle ? String(d.subtitle).trim() : '',
     author: (d.author_name || [])[0] || '',
     year: d.first_publish_year ? String(d.first_publish_year) : '',
     coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '',
@@ -342,7 +344,7 @@ function renderOlAC() {
         ? `<img class="tmdb-thumb" src="${esc(r.coverUrl)}" alt="" loading="lazy">`
         : `<div class="tmdb-thumb tmdb-thumb-empty">📚</div>`}
       <div class="tmdb-meta">
-        <div class="tmdb-title">${esc(r.stub ? `Kindle book ${r.asin}` : r.title)}${r.source === 'audible' ? ' <span class="src-badge">Audible</span>' : r.kindle ? ' <span class="src-badge">Kindle</span>' : ''}</div>
+        <div class="tmdb-title">${esc(r.stub ? `Kindle book ${r.asin}` : fullTitle(r))}${r.source === 'audible' ? ' <span class="src-badge">Audible</span>' : r.kindle ? ' <span class="src-badge">Kindle</span>' : ''}</div>
         <div class="tmdb-sub">${r.stub ? 'Not found in the catalogues checked — adds its ASIN and link; fill in the rest' : [r.author, r.series, r.year].filter(Boolean).map(esc).join(' · ')}</div>
         ${r.narrator ? `<div class="tmdb-sub">Read by ${esc(r.narrator)}</div>` : ''}
       </div>
@@ -380,7 +382,12 @@ function addOwnershipLink(url) {
 function olPick(i) {
   const r = _olResults[i];
   if (!r) return;
-  if (r.title)  document.getElementById('f-title').value  = r.title;
+  if (r.title) {
+    document.getElementById('f-title').value = r.title;
+    // The pick's own subtitle, or none: one left from an earlier pick would
+    // belong to another book.
+    document.getElementById('f-subtitle').value = r.subtitle || '';
+  }
   if (r.author) document.getElementById('f-author').value = r.author;
   if (r.coverUrl) document.getElementById('f-coverUrl').value = r.coverUrl;
   if (r.series)   fillSeriesFromLookup(r.series);

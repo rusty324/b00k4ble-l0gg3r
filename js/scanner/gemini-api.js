@@ -395,7 +395,7 @@ function titleSimilarity(a, b) {
 async function searchOpenLibrary(title, author) {
   const params = new URLSearchParams({
     title, limit: '5',
-    fields: 'key,title,author_name,first_publish_year,cover_i,isbn',
+    fields: 'key,title,subtitle,author_name,first_publish_year,cover_i,isbn',
   });
   if (author) params.set('author', author);
 
@@ -406,6 +406,7 @@ async function searchOpenLibrary(title, author) {
   return (data.docs || []).map(d => ({
     key: d.key || '',
     title: String(d.title || ''),
+    subtitle: d.subtitle ? String(d.subtitle).trim() : '',
     author: (d.author_name || [])[0] || '',
     year: d.first_publish_year ? String(d.first_publish_year) : '',
     coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '',

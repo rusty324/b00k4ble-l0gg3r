@@ -169,7 +169,7 @@ function applyLinks(obj, raw) {
 // whether or not it was touched, so without this a book edited once picks up
 // isbn:"", asin:"", coverUrl:"" and notes:"" for good — carried in every
 // export and every push after that. An empty field is absence, not a value.
-const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished', 'subseries', 'subsubseries'];
+const OPTIONAL_TEXT = ['isbn', 'asin', 'coverUrl', 'posterUrl', 'notes', 'year', 'narrator', 'finished', 'subseries', 'subsubseries', 'subtitle'];
 
 function dropEmpty(obj) {
   for (const k of OPTIONAL_TEXT) {
@@ -582,6 +582,15 @@ function findRemakeCandidate(draft, excludeId = null) {
   }) || null;
 }
 
+// A book's title with its subtitle, as one: what duplicates are judged on, so
+// "Dune" + "Deluxe Edition" and an older record titled "Dune: Deluxe
+// Edition" are the same book. Any other record: its title.
+const fullTitle = r => {
+  const t = String((r && r.title) || '');
+  const sub = r && r.subtitle ? String(r.subtitle).trim() : '';
+  return sub ? `${t}: ${sub}` : t;
+};
+
 // Word order ignored, so "Tolkien, J.R.R." and "J. R. R. Tolkien" agree.
 function dupAuthorKey(author) {
   return String(author || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -611,8 +620,8 @@ const namesAgree = (x, y) => { const a = dupAuthorKey(x), b = dupAuthorKey(y); r
 
 // Whether a and b describe the same thing, per the rules above. Symmetric.
 function sameRecord(kind, a, b) {
-  const tk = dupTitleKey(a.title);
-  const sameTitle = !!tk && dupTitleKey(b.title) === tk;
+  const tk = dupTitleKey(fullTitle(a));
+  const sameTitle = !!tk && dupTitleKey(fullTitle(b)) === tk;
   switch (kind) {
     case 'books':
     {
@@ -704,11 +713,11 @@ function dupScore(kind, a, b) {
   if (kind === 'media' && a.tmdbId != null && b.tmdbId != null && String(a.tmdbId) === String(b.tmdbId)) return out(100, ['same TMDb id']);
   if (sameRecord(kind, a, b)) {
     const why = [];
-    if (dupTitleKey(a.title) === dupTitleKey(b.title) && String(a.title).trim() !== String(b.title).trim()) why.push('title written differently');
+    if (dupTitleKey(fullTitle(a)) === dupTitleKey(fullTitle(b)) && fullTitle(a).trim() !== fullTitle(b).trim()) why.push('title written differently');
     if (kind === 'games' && dupTitleKey(a.title) !== dupTitleKey(b.title)) why.push('another edition');
     return out(100, why.length ? why : ['same title']);
   }
-  const ta = kind === 'games' ? splitEdition(a.title).base : a.title, tb = kind === 'games' ? splitEdition(b.title).base : b.title;
+  const ta = kind === 'games' ? splitEdition(a.title).base : fullTitle(a), tb = kind === 'games' ? splitEdition(b.title).base : fullTitle(b);
   const t = dupTitleSimilarity(ta, tb);
   const why = [t.why];
   let score = t.score * 100;
@@ -910,6 +919,9 @@ function normalizeBook(b) {
     : [];
 
   const title  = b.title  != null ? String(b.title)  : '';
+  // Optional, and only ever added: a title that already carries its subtitle
+  // ("Dune: Deluxe Edition") is left as it is.
+  const subtitle = b.subtitle != null ? String(b.subtitle).trim() : '';
   const series = seriesText(b.series);
   const subseries = series ? seriesText(b.subseries) : '';
   const subsubseries = subseries ? seriesText(b.subsubseries) : '';
@@ -923,7 +935,7 @@ function normalizeBook(b) {
   // Kept only while the book is Read, like a narrator only while it is an audiobook.
   const finished = status === 'read' ? normalizeFinished(b.finished) : '';
   const stories = normalizeStories(b.stories);
-  const _searchStr = searchFold([title, author, series, subseries, subsubseries, finished, ...genre,
+  const _searchStr = searchFold([title, subtitle, author, series, subseries, subsubseries, finished, ...genre,
     ...stories.flatMap(st => [st.title, st.author, st.series]),
     ...copies.flatMap(c => [c.isbn, c.asin, c.narrator, c.edition, c.set])].filter(Boolean).join(' '));
 
@@ -932,7 +944,7 @@ function normalizeBook(b) {
   const rating = Number.isFinite(+b.rating) ? Math.max(0, Math.min(5, Math.round(+b.rating))) : 0;
 
   const book = dropEmpty(applyLinks({
-    ...b, id: normalizeId(b.id), title, series, subseries, subsubseries, author, finished, status, genre, rating, _searchStr,
+    ...b, id: normalizeId(b.id), title, subtitle, series, subseries, subsubseries, author, finished, status, genre, rating, _searchStr,
   }, b.links));
   // Copies are the record — kept even when empty, since a book with no
   // `copies` at all reads as one from before them (and becomes Physical).
