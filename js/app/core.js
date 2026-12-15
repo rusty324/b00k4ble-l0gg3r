@@ -811,11 +811,15 @@ function normalizeFinished(raw) {
   return `${m[1]}-${String(month).padStart(2, '0')}`;
 }
 
-// "Jun 2025", in the reader's own month names.
+// "Jun 2025", in the reader's own month names. One formatter, made on first
+// use: toLocaleDateString builds a new one on every call, which made "What
+// to read next" take a third of a second over a big library.
+let _monthYearFmt = null;
 function finishedLabel(f) {
   if (!f) return '';
   const [y, m] = f.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  _monthYearFmt ||= new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+  return _monthYearFmt.format(new Date(y, m - 1, 1));
 }
 
 // ─── book copies ──────────────────────────────────────────────────────

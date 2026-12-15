@@ -228,7 +228,7 @@ export function makeClient(repoCfgOrGetter, tokens, api = API) {
 
     // -> [{ name, path, sha }] ; [] if the directory doesn't exist yet
     async listDir(path) {
-      const res = await fetch(`${base()}/${path}?ref=${cfg().branch}`, { headers: headers(), ...READ });
+      const res = await fetch(`${path ? `${base()}/${path}` : base()}?ref=${refOf()}`, { headers: headers(), ...READ });
       if (res.status === 404) return [];
       await check(res, path);
       const json = await res.json();

@@ -709,11 +709,41 @@ export function createStore(opts) {
   // and the problem must not read as fixed just because nothing moved.
   const badShape = new Map();
 
+  // The repo's current sha of each collection file, from one listing of its
+  // folder: a few hundred bytes, against reading every file in full (over a
+  // megabyte for a big library, on every open and every return to the app).
+  // -> Map path -> sha, or null when the listing failed (read every file).
+  // A file absent from a listing that has others is treated as absent.
+  async function repoShas(paths) {
+    const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    const out = new Map();
+    try {
+      for (const dir of new Set(paths.map(dirOf))) {
+        const list = await client.listDir(dir);
+        // GitHub lists at most 1,000 entries: past that, absence proves nothing.
+        // An empty answer is also how a missing folder reads (listDir turns
+        // a 404 into []): then the files are read, as before.
+        if (!list.length || list.length >= 1000) return null;
+        for (const f of list) if (f?.path && f.sha) out.set(f.path, f.sha);
+        for (const p of paths) if (dirOf(p) === dir && !out.has(p)) out.set(p, null);
+      }
+    } catch {
+      return null;
+    }
+    return out;
+  }
+
   async function refresh() {
     if (!canSync() || !navigator.onLine) return;
     try {
+      const shas = await repoShas(Object.values(files).filter((p) => !cache.isDirty(p)));
       for (const [collection, path] of Object.entries(files)) {
         if (cache.isDirty(path)) continue; // don't clobber unpushed local edits
+        // Unchanged since this device last read or wrote it: nothing to fetch.
+        // Not in the folder at all: the same as a read that finds no file.
+        const known = cache.getSha(path);
+        if (shas?.get(path) === null) { badShape.delete(path); continue; }
+        if (known && shas?.get(path) === known) continue;
         try {
           const { content, sha } = await client.getFile(path);
           if (sha !== cache.getSha(path)) {
