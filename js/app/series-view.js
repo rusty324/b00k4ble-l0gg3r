@@ -29,6 +29,22 @@ const firstNumber = b => { const n = seriesNumbers(splitSeries(b.series).number)
 const isWholeOwned = b => seriesNumbers(splitSeries(b.series).number).some(n => Number.isInteger(n) && n >= 1);
 
 // ─── grouping ─────────────────────────────────────────────────────────
+// Every book of the library by its series key, built once per library change.
+// Each series used to scan the whole library for its own books, folding every
+// series name again each time: series × books, a second or more on a phone.
+let _membersByKey = { at: -1, arr: null, map: null };
+function seriesMembersByKey() {
+  if (_membersByKey.at === _booksMutation && _membersByKey.arr === books && _membersByKey.map) return _membersByKey.map;
+  const map = new Map();
+  for (const b of books) {
+    const name = splitSeries(b.series).name;
+    const k = seriesKey(name);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(b);
+  }
+  _membersByKey = { at: _booksMutation, arr: books, map };
+  return map;
+}
 // -> [{ kind: 'series' | 'book', key, name, members, ... }] in the sort's order.
 function seriesEntries(filtered, sort) {
   const cacheKey = `${_filteredCacheKey}|${sort}|${_universe}`;
@@ -53,7 +69,7 @@ function seriesEntries(filtered, sort) {
     e.firstAuthor = (e.members[0].author || '').split(', ')[0];
     if (e.kind !== 'series') continue;
     const st = status.get(e.key);
-    e.all = books.filter(b => seriesKey(splitSeries(b.series).name) === e.key);
+    e.all = seriesMembersByKey().get(e.key) || [];
     e.max = st ? Math.max(...st.have) : 0;
     e.have = new Set(st ? st.have : []);
     e.missing = st ? st.missing : [];
