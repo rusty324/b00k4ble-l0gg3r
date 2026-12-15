@@ -100,7 +100,9 @@ function b64decode(b64) {
 // returning one. The getter form lets Settings retarget the data repo
 // without a reload, since every call re-reads the current config.
 // tokens: a token store from createTokenStore().
-export function makeClient(repoCfgOrGetter, tokens) {
+// api: the API root; only tests point it elsewhere (a real HTTP server, since
+// Playwright's request routing turns the browser's HTTP cache off).
+export function makeClient(repoCfgOrGetter, tokens, api = API) {
   const headers = () => ({
     Authorization: `Bearer ${tokens.get()}`,
     Accept: 'application/vnd.github+json',
@@ -112,11 +114,16 @@ export function makeClient(repoCfgOrGetter, tokens) {
     if (!c?.owner || !c?.repo) throw new NotConfiguredError();
     return { branch: 'main', ...c };
   };
-  const base = () => `${API}/repos/${cfg().owner}/${cfg().repo}/contents`;
+  const base = () => `${api}/repos/${cfg().owner}/${cfg().repo}/contents`;
 
-  // Reads bypass the HTTP cache: a stale 200 would pair an old sha with old
-  // content, and the next PUT would then be checked against the wrong blob.
-  const READ = { cache: 'no-cache' };
+  // Reads never touch the browser's HTTP cache. A stale 200 would pair an old
+  // sha with old content, and the next PUT would be checked against the wrong
+  // blob. And 'no-cache' (revalidate) was not enough: GitHub gives a file's
+  // metadata and its raw bytes the same URL and the same ETag (the blob sha),
+  // so the raw read of a file over 1 MB went out with the metadata's ETag,
+  // got a 304, and was handed the cached metadata JSON as the file. That read
+  // as "books.json isn't a list of records" on a device with a large library.
+  const READ = { cache: 'no-store' };
   // ref: a branch or commit sha; the configured branch when omitted.
   const refOf = (ref) => encodeURIComponent(ref || cfg().branch);
   const readMeta = async (path, ref) => {
@@ -136,6 +143,12 @@ export function makeClient(repoCfgOrGetter, tokens) {
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (meta.size > 0 && bytes.length === 0) {
       throw new Error(`GitHub returned no content for ${path} (${meta.size} bytes expected)`);
+    }
+    // The metadata says how big the file is: a read that is not that size is
+    // cut off or is something else (the cached-metadata case above), and must
+    // never be taken for the file.
+    if (typeof meta.size === 'number' && bytes.length !== meta.size) {
+      throw new Error(`GitHub returned ${bytes.length} bytes for ${path}, but the file is ${meta.size} bytes. Nothing was changed; try again.`);
     }
     return bytes;
   }
@@ -226,7 +239,7 @@ export function makeClient(repoCfgOrGetter, tokens) {
     // -> [{ sha, date, message }] ; [] when the file has no history yet.
     async listCommits(path, perPage = 30) {
       const q = `path=${encodeURIComponent(path)}&sha=${refOf()}&per_page=${perPage}`;
-      const res = await fetch(`${API}/repos/${cfg().owner}/${cfg().repo}/commits?${q}`, { headers: headers(), ...READ });
+      const res = await fetch(`${api}/repos/${cfg().owner}/${cfg().repo}/commits?${q}`, { headers: headers(), ...READ });
       if (res.status === 404) return [];
       await check(res, path);
       const json = await res.json();
@@ -241,7 +254,7 @@ export function makeClient(repoCfgOrGetter, tokens) {
     // apps whose data repo has Actions; the PAT then also needs Actions:write.
     async dispatchWorkflow(workflowFile) {
       const res = await fetch(
-        `${API}/repos/${cfg().owner}/${cfg().repo}/actions/workflows/${workflowFile}/dispatches`,
+        `${api}/repos/${cfg().owner}/${cfg().repo}/actions/workflows/${workflowFile}/dispatches`,
         {
           method: 'POST',
           headers: { ...headers(), 'Content-Type': 'application/json' },
@@ -253,7 +266,7 @@ export function makeClient(repoCfgOrGetter, tokens) {
 
     // Cheap validity probe for the settings panel.
     async validate() {
-      const res = await fetch(`${API}/repos/${cfg().owner}/${cfg().repo}`, { headers: headers() });
+      const res = await fetch(`${api}/repos/${cfg().owner}/${cfg().repo}`, { headers: headers() });
       await check(res, 'repo');
       return true;
     },

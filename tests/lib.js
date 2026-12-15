@@ -31,8 +31,12 @@ async function launch(opts = {}) {
   // fields of the other tabs. Suites fill fields all over a form, so they
   // see it whole ("All", as a user can choose) unless they pass
   // { formTabs: true } to test the tabs themselves.
-  browser.newContext = async ({ formTabs, ...o } = {}) => {
+  // { httpCache: true } skips that route: any route at all turns the
+  // browser's HTTP cache off, and a check about caching needs it on (such a
+  // context must not load the app, whose lookups would then go out).
+  browser.newContext = async ({ formTabs, httpCache, ...o } = {}) => {
     const ctx = await newContext({ serviceWorkers: 'block', ...o });
+    if (httpCache) return ctx;
     // The app looks up covers, descriptions and metadata in the background
     // (Open Library, Audnexus, Google Books, TMDb, Hardcover). On a runner with a real
     // network those answers land at arbitrary moments, edit a book behind a
