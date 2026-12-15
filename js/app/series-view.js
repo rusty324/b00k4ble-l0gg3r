@@ -14,6 +14,7 @@ const SERIES_SORTS = [
 ];
 const _openSeries = new Set();          // series expanded inline (wider screens)
 let _seriesCache = { key: null, entries: [] };
+let _jumpSeries = null;                 // the series a Data check tap is turning to (jumpToSeries)
 let _seriesStatusCache = { at: -1, byKey: new Map() };
 const phoneWidth = () => window.matchMedia && matchMedia('(max-width: 480px)').matches;
 
@@ -282,6 +283,11 @@ function renderSeriesView(all, sort, grid) {
   const filtered = all.filter(inUniverse);
   paintSeriesSide();
   const entries = seriesEntries(filtered, sort);
+  if (_jumpSeries) {
+    // A Data check tap: turn to the page that holds its series.
+    const at = entries.findIndex(e => e.key === _jumpSeries);
+    if (at >= 0) currentPage = Math.floor(at / PAGE_SIZE) + 1;
+  }
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
   const page = entries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -599,13 +605,31 @@ document.addEventListener('click', ev => {
   const uni = t.closest('[data-universe]');
   if (uni) { _universe = uni.dataset.universe; currentPage = 1; render(); return; }
   const chk = t.closest('[data-check-series]');
-  if (chk) {
-    const k = chk.dataset.checkSeries;
-    _universe = seriesUniverses().byKey.get(k) || 'all';
-    currentPage = 1;
-    if (!phoneWidth()) _openSeries.add(k);
-    render();
-    const row = document.querySelector(`[data-series-toggle="${CSS.escape(k)}"]`);
-    if (row) { row.closest('.series-block')?.scrollIntoView({ block: 'start' }); if (phoneWidth()) toggleSeries(k); }
-  }
+  if (chk) jumpToSeries(chk.dataset.checkSeries);
 });
+
+// Show one series of the list: its universe, the page it is on, expanded
+// (or its sheet, on a phone), scrolled to and marked for a moment. A search
+// or filter that hides it is cleared, since the tap asked for that series.
+function jumpToSeries(k) {
+  _universe = seriesUniverses().byKey.get(k) || 'all';
+  if (!phoneWidth()) _openSeries.add(k);
+  const row = () => document.querySelector(`[data-series-toggle="${CSS.escape(k)}"]`);
+  _jumpSeries = k;
+  try {
+    render();
+    if (!row()) {
+      document.getElementById('searchInput').value = '';
+      for (const f of Object.keys(filters)) filters[f] = newFacet();
+      if (typeof syncBookPills === 'function') syncBookPills();
+      render();
+    }
+  } finally { _jumpSeries = null; }
+  const tog = row();
+  if (!tog) return;
+  const block = tog.closest('.series-block');
+  block.scrollIntoView({ block: 'start' });
+  block.classList.add('jumped');
+  setTimeout(() => block.classList.remove('jumped'), 2000);
+  if (phoneWidth()) toggleSeries(k);
+}
