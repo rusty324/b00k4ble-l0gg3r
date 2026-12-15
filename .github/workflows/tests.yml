@@ -28,17 +28,26 @@ jobs:
         # Each browser's suites are split in two halves (tests/run.js SHARD),
         # each on its own runner. The repo is public, so runners cost nothing.
         shard: [1/2, 2/2]
+        # WebKit needs more CPU per suite than Chromium: at eight at a time its
+        # timing checks (dup-similarity's "3,000 books in under 3 seconds")
+        # ran out of time, so it keeps to one suite per CPU.
+        include:
+          - browser: chromium
+            jobs: 8
+          - browser: webkit
+            jobs: 4
     steps:
       - uses: actions/checkout@v5
       - name: Install test dependencies
         working-directory: tests
         run: npm ci
-      # Suites run eight at a time (tests/run.js), two per runner CPU.
+      # Suites run several at a time in one runner (tests/run.js JOBS).
       - name: Run suites
         run: node tests/run.js
         env:
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}
+          JOBS: ${{ matrix.jobs }}
           SHOT_DIR: ${{ runner.temp }}/shots
       - name: Screenshot artifact name
         if: failure()
