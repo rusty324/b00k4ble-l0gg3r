@@ -75,6 +75,9 @@ function cacheSource(path) {
   };
 }
 
+const isExport = d => !!d && typeof d === 'object' && !Array.isArray(d) && Array.isArray(d.items)
+  && Object.keys(d).every(k => k === 'items' || k === 'lastUpdatedOn');
+
 export const store = createStore({
   appId: 'booklogger',
   files: filesFor(storedFolder()),
@@ -85,6 +88,12 @@ export const store = createStore({
   // merging with this device winning (js/app/sync-resolver.js).
   holdFirstMerge: (collection, local, remote) => !!window.syncNeedsDecision?.(collection, local, remote),
   cacheSource,
+  // A file saved with Export is { lastUpdatedOn, items } (js/app/app-init.js),
+  // and one put in the data repo by hand used to stop every device: a new
+  // one read nothing and the rest refused to write over it. Its records are
+  // read as the list they are; the next upload writes the file back as one.
+  // Only that shape: any other object may be another tool's file.
+  unwrap: data => isExport(data) ? data.items : data,
 });
 
 // Shrink copies an older version left behind (the whole library, per file)
