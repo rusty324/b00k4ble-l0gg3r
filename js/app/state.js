@@ -48,7 +48,7 @@ let bookWishlist = JSON.parse(localStorage.getItem('bookWishlist') || '[]')
   .map(normalizeWishlistItem);
 let wishlistEditingId = null;
 let wishlistFilters = { type: newFacet() };
-let wishlistSort = readSortPref('wishlist', ['title-asc', 'title-desc', 'added-desc', 'added-asc'], 'title-asc');
+let wishlistSort = readSortPref('wishlist', ['title-asc', 'title-desc', 'added-desc', 'added-asc', 'updated-desc'], 'title-asc');
 let wishlistSearch = '';
 let wishlistSearchTimer = null;
 
@@ -58,7 +58,7 @@ let mediaLibrary = JSON.parse(localStorage.getItem('mediaLibrary') || '[]')
 let mediaEditingId = null;
 let mediaRating = 0;
 let mediaFilters = { type: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let mediaSort = readSortPref('media', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc'], 'added-desc');
+let mediaSort = readSortPref('media', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'updated-desc'], 'added-desc');
 let mediaSearch = '';
 let mediaSearchTimer = null;
 
@@ -68,7 +68,7 @@ let videoGames = JSON.parse(localStorage.getItem('videoGames') || '[]')
 let gameEditingId = null;
 let gameRating = 0;
 let gameFilters = { platform: newFacet(), store: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let gameSort = readSortPref('games', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc'], 'added-desc');
+let gameSort = readSortPref('games', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'updated-desc'], 'added-desc');
 let gameSearch = '';
 let gameSearchTimer = null;
 
@@ -216,7 +216,9 @@ const STAMP_KEY = 'fieldStamps';
 function readStamps() {
   try { return JSON.parse(localStorage.getItem(STAMP_KEY)) || {}; } catch { return {}; }
 }
+let _stampsVersion = 0;   // part of render()'s filter-cache key: stamps order "Recently updated"
 function writeStamps(st) {
+  _stampsVersion++;
   try { localStorage.setItem(STAMP_KEY, JSON.stringify(st)); } catch { /* quota: worst case is the old whole-record merge */ }
 }
 const stampsFor = collection => readStamps()[collection] || {};
@@ -250,6 +252,31 @@ function stampChanges(collection) {
   }
   if (st) writeStamps(st);
   return sers;
+}
+
+// When each record last changed, for the "Recently updated" sort: its newest
+// field stamp (an edit here or on any device, never cover/blurb discovery and
+// never a sync that merely agrees), else when it was added (its id, when that
+// is a time), else when a deletion of it was undone. A record last edited
+// before stamps existed has only its creation time, which is a true lower
+// bound. 0 when none of these is known: those sort last.
+// -> a function of a record; read once per sort, not per comparison.
+function updatedAtOf(collection) {
+  const st = stampsFor(collection), rs = restoredFor(collection);
+  return r => {
+    let t = idAsTime(r.id) || 0;
+    const ts = st[r.id];
+    if (ts) for (const v of Object.values(ts)) if (Number.isFinite(v) && v > t) t = v;
+    const back = rs[r.id];
+    if (Number.isFinite(back) && back > t) t = back;
+    return t;
+  };
+}
+// Newest change first; among equals (or none known), newest added first.
+function byUpdated(collection) {
+  const at = updatedAtOf(collection), memo = new Map();
+  const get = r => { let v = memo.get(r); if (v === undefined) memo.set(r, v = at(r)); return v; };
+  return (a, b) => (get(b) - get(a)) || (b.id - a.id);
 }
 
 // Fold stamps that arrived with records into this device's, keeping the later.
@@ -404,6 +431,7 @@ function readRestored() {
 }
 const restoredFor = collection => readRestored()[collection] || {};
 function writeRestored(r) {
+  _stampsVersion++;   // a restore counts as a change for "Recently updated"
   const cutoff = Date.now() - TOMB_TTL;
   for (const c of Object.keys(r)) for (const [id, at] of Object.entries(r[c])) if (!(at > cutoff)) delete r[c][id];
   try { localStorage.setItem(RESTORED_KEY, JSON.stringify(r)); } catch { /* quota: worst case is the deletion winning */ }

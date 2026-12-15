@@ -124,7 +124,7 @@ function render() {
   const query = searchFold(document.getElementById('searchInput').value).trim();
   const sort  = document.getElementById('sortSelect').value;
 
-  const key = `${query}|${sort}|${facetKey(filters.format)}|${facetKey(filters.status)}|${facetKey(filters.collection)}|${facetKey(filters.genres)}|${_booksMutation}`;
+  const key = `${query}|${sort}|${facetKey(filters.format)}|${facetKey(filters.status)}|${facetKey(filters.collection)}|${facetKey(filters.genres)}|${_booksMutation}|${sort === 'updated-desc' ? _stampsVersion : ''}`;
   if (_filteredCacheKey !== key || _filteredCache === null) {
     const fresh = books.filter(b => {
       if (!facetPasses(filters.format, v => formatsOf(b).includes(v))) return false;
@@ -135,8 +135,10 @@ function render() {
       return true;
     });
 
+    const updated = sort === 'updated-desc' ? byUpdated('books') : null;
     fresh.sort((a, b) => {
       switch (sort) {
+        case 'updated-desc': return updated(a, b);
         case 'added-asc':  return a.id - b.id;
         case 'title-asc':  return titleSortKey(a.title).localeCompare(titleSortKey(b.title));
         case 'title-desc': return titleSortKey(b.title).localeCompare(titleSortKey(a.title));

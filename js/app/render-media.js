@@ -35,8 +35,10 @@ function renderMedia(listOnly = false) {
   if (mediaSearch.trim()) items = items.filter(m => matchesAll(mediaSearchText(m), mediaSearch));
 
   // Sort
+  const updated = mediaSort === 'updated-desc' ? byUpdated('media') : null;
   items = [...items].sort((a, b) => {
     switch (mediaSort) {
+      case 'updated-desc': return updated(a, b);
       case 'title-asc':   return titleSortKey(a.title).localeCompare(titleSortKey(b.title));
       case 'title-desc':  return titleSortKey(b.title).localeCompare(titleSortKey(a.title));
       case 'rating-desc': return (b.rating || 0) - (a.rating || 0);
@@ -57,6 +59,7 @@ function renderMedia(listOnly = false) {
   const sortSelect = `<select class="sort-select" aria-label="Sort movies and TV shows" onchange="setMediaSort(this.value)">
     <option value="added-desc"${mediaSort==='added-desc'?' selected':''}>Newest added</option>
     <option value="added-asc"${mediaSort==='added-asc'?' selected':''}>Oldest added</option>
+    <option value="updated-desc"${mediaSort==='updated-desc'?' selected':''}>Recently updated</option>
     <option value="title-asc"${mediaSort==='title-asc'?' selected':''}>Title A–Z</option>
     <option value="title-desc"${mediaSort==='title-desc'?' selected':''}>Title Z–A</option>
     <option value="rating-desc"${mediaSort==='rating-desc'?' selected':''}>Rating ↓</option>
