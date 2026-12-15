@@ -163,12 +163,19 @@ const chips = page => page.locator('#g-dlc-entries .fmt-chip').allTextContents()
   await page.waitForTimeout(150);
   const geo = await page.evaluate(() => {
     const r = [...document.querySelectorAll('#g-dlc-entries .platform-entry')].map(e => Math.round(e.getBoundingClientRect().height));
+    const names = [...document.querySelectorAll('#g-dlc-entries .dlc-name')].map(e => Math.round(e.getBoundingClientRect().height));
     const x = document.querySelector('#g-dlc-entries .platform-entry-remove').getBoundingClientRect();
     const chip = document.querySelector('#g-dlc-entries .fmt-chip').getBoundingClientRect();
     const modal = document.querySelector('#gameModal .modal').getBoundingClientRect();
-    return { rows: r, x: Math.round(x.height), chip: Math.round(chip.height), overflow: document.documentElement.scrollWidth > innerWidth, xInside: x.right <= modal.right };
+    return { rows: r, names, x: Math.round(x.height), chip: Math.round(chip.height), overflow: document.documentElement.scrollWidth > innerWidth, xInside: x.right <= modal.right };
   });
-  check('phone: rows are a sane height (not stretched by the flex basis)', geo.rows.every(h => h < 140), J(geo));
+  // The bug: the name's 8rem flex-basis, read as a height in the column
+  // layout, made every name 128px tall. Measured on the name itself, since a
+  // row's height also depends on whether its chips wrap, which turns on the
+  // fonts the machine has (Playwright's CI image wraps them where the plain
+  // runner did not: rows of 144px either way of a 140px limit).
+  check('phone: rows are a sane height (not stretched by the flex basis)',
+    geo.names.length === geo.rows.length && geo.names.every(h => h < 64) && geo.rows.every(h => h < 180), J(geo));
   check('phone: chip and × meet the 44px touch target', geo.x >= 44 && geo.chip >= 44, J(geo));
   check('phone: nothing overflows the page or the modal', !geo.overflow && geo.xInside, J(geo));
   await page.screenshot({ path: shot('dlc-mobile-modal.png') });
