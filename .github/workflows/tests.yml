@@ -24,18 +24,19 @@ jobs:
     strategy:
       fail-fast: false          # a WebKit failure should not hide Chromium's result
       matrix:
-        browser: [chromium, webkit]
-        # Each browser's suites are split in two halves (tests/run.js SHARD),
-        # each on its own runner. The repo is public, so runners cost nothing.
-        shard: [1/2, 2/2]
+        # Each browser's suites are split into parts (tests/run.js SHARD), each
+        # on its own runner. The repo is public, so runners cost nothing.
         # WebKit needs more CPU per suite than Chromium: at eight at a time its
         # timing checks (dup-similarity's "3,000 books in under 3 seconds")
-        # ran out of time, so it keeps to one suite per CPU.
+        # ran out of time, so it keeps to one suite per CPU, and gets three
+        # runners to Chromium's two (at two, its runners were the last done,
+        # with ~100 s of suites each).
         include:
-          - browser: chromium
-            jobs: 8
-          - browser: webkit
-            jobs: 4
+          - { browser: chromium, shard: 1/2, jobs: 8 }
+          - { browser: chromium, shard: 2/2, jobs: 8 }
+          - { browser: webkit, shard: 1/3, jobs: 4 }
+          - { browser: webkit, shard: 2/3, jobs: 4 }
+          - { browser: webkit, shard: 3/3, jobs: 4 }
     steps:
       - uses: actions/checkout@v5
       - name: Install test dependencies

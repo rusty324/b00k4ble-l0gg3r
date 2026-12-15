@@ -13,7 +13,7 @@ that back them — so the next session does not re-derive them.
 ## Merging
 
 Once a pull request's CI has passed on GitHub — every Chromium and WebKit
-test job (each browser runs as two halves, `1/2` and `2/2`), on the PR's
+test job (Chromium runs as two parts, `1/2` and `2/2`; WebKit as three), on the PR's
 current head commit — merge it without asking.
 If either job fails, fix it and wait for a clean run first.
 
@@ -21,7 +21,7 @@ If either job fails, fix it and wait for a clean run first.
 
 Playwright suites live in `tests/suites/*.test.js`; `tests/run.js` starts its
 own static server and runs them all. CI (`.github/workflows/tests.yml`) runs
-them on every push in **Chromium and WebKit**, each split across two runners.
+them on every push in **Chromium and WebKit**, Chromium split across two runners and WebKit across three.
 WebKit is Safari's engine, so every iPhone browser, and has caught bugs
 Chromium does not show.
 
@@ -31,7 +31,7 @@ node tests/run.js           # all suites, Chromium (from the repo root)
 node tests/run.js dup sync  # only suites whose file name contains a word
 BROWSER=webkit node tests/run.js
 JOBS=1 node tests/run.js    # one suite at a time (default: two per CPU, up to 8)
-SHARD=1/2 node tests/run.js # one half of the suites, as a CI job runs them
+SHARD=1/2 node tests/run.js # one part of the suites, as a CI job runs them
 ```
 
 In a Claude Code container, Chromium is pre-installed at
