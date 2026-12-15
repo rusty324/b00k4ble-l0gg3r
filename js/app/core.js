@@ -521,7 +521,24 @@ function normalizeIgnoredGaps(raw) {
 // "and" and a leading article are all ignored — "The Lord of the Rings" and
 // "lord of the rings" are the same book — but a subtitle is not, so "Dune"
 // does not match "Dune Messiah".
-function dupTitleKey(title) {
+// Find duplicates asks for the same few thousand keys hundreds of thousands
+// of times, so the two key functions remember their answers (pure functions
+// of a string; the memo is dropped whole when it grows large).
+function memoKey(fn) {
+  const memo = new Map();
+  return x => {
+    const k = String(x == null ? '' : x);
+    let v = memo.get(k);
+    if (v === undefined) {
+      if (memo.size > 50000) memo.clear();
+      v = fn(k);
+      memo.set(k, v);
+    }
+    return v;
+  };
+}
+const dupTitleKey = memoKey(dupTitleKeyOf);
+function dupTitleKeyOf(title) {
   const plain = String(title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   const t = plain.trim();
   return (t.replace(LEADING_ARTICLE, '') || t).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '');
@@ -592,7 +609,8 @@ const fullTitle = r => {
 };
 
 // Word order ignored, so "Tolkien, J.R.R." and "J. R. R. Tolkien" agree.
-function dupAuthorKey(author) {
+const dupAuthorKey = memoKey(dupAuthorKeyOf);
+function dupAuthorKeyOf(author) {
   return String(author || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
 }
@@ -652,15 +670,25 @@ function sameRecord(kind, a, b) {
 // Each score comes with the reasons, so the list can say why.
 
 // 1 for equal strings, falling towards 0 with each edit (Levenshtein).
+// Two rows reused across calls: Find duplicates runs this on every candidate
+// pair, and allocating a row per character was most of its time.
+let _editRows = [new Int32Array(64), new Int32Array(64)];
 function editRatio(a, b) {
   if (a === b) return 1;
   const m = a.length, n = b.length;
   if (!m || !n) return 0;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  if (_editRows[0].length <= n) _editRows = [new Int32Array(n + 1), new Int32Array(n + 1)];
+  let [prev, cur] = _editRows;
+  for (let j = 0; j <= n; j++) prev[j] = j;
   for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
+    cur[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const sub = prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1);
+      const del = prev[j] + 1, ins = cur[j - 1] + 1;
+      cur[j] = sub < del ? (sub < ins ? sub : ins) : (del < ins ? del : ins);
+    }
+    const t = prev; prev = cur; cur = t;
   }
   return 1 - prev[n] / Math.max(m, n);
 }
@@ -895,8 +923,21 @@ const bookNarrator = b => bookFieldsFromCopies(b.copies || []).narrator;
 const bookAsin = b => bookFieldsFromCopies(b.copies || []).asin;
 // Every ISBN / ASIN a book holds, for duplicate detection and scan lookup.
 // (A draft from a form may carry a bare isbn / asin too.)
-const bookIsbns = b => new Set([...(b.copies || []).map(c => cleanIsbn(c.isbn)), cleanIsbn(b.isbn)].filter(Boolean));
-const bookAsins = b => new Set([...(b.copies || []).map(c => cleanAsin(c.asin)), cleanAsin(b.asin)].filter(Boolean));
+// While Find duplicates scans (withDupMemo), each record's sets are made once.
+let _dupIdMemo = null;
+const dupMemoized = (tag, b, make) => {
+  if (!_dupIdMemo || !b || typeof b !== 'object') return make();
+  let m = _dupIdMemo.get(b);
+  if (!m) _dupIdMemo.set(b, m = {});
+  return m[tag] || (m[tag] = make());
+};
+function withDupMemo(fn) {
+  const outer = _dupIdMemo;
+  _dupIdMemo = outer || new WeakMap();
+  try { return fn(); } finally { _dupIdMemo = outer; }
+}
+const bookIsbns = b => dupMemoized('isbn', b, () => new Set([...(b.copies || []).map(c => cleanIsbn(c.isbn)), cleanIsbn(b.isbn)].filter(Boolean)));
+const bookAsins = b => dupMemoized('asin', b, () => new Set([...(b.copies || []).map(c => cleanAsin(c.asin)), cleanAsin(b.asin)].filter(Boolean)));
 
 function normalizeBook(b) {
   const author = Array.isArray(b.author)

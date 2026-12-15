@@ -76,6 +76,20 @@ const BOOKS = Array.from({ length: 1200 }, (_, i) => ({
     f ? new Date(+f.slice(0, 4), +f.slice(5) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '']));
   check('finished-month labels read as before', lab.every(([a, b]) => a === b) && lab[0][0] === 'Jun 2024', J(lab));
 
+  // ── Find duplicates' faster edit distance gives the same answers ─────
+  const ed = await page.evaluate(() => {
+    const ref = (a, b) => { if (a === b) return 1; const m = a.length, n = b.length; if (!m || !n) return 0;
+      let p = Array.from({ length: n + 1 }, (_, j) => j);
+      for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
+      return 1 - p[n] / Math.max(m, n); };
+    const words = ['', 'a', 'dune', 'dnue', 'harrypotter', 'harrypoter', 'thelordoftherings', 'lordoftherings', 'é', 'x'.repeat(150), 'y'.repeat(70) + 'x'];
+    const bad = [];
+    for (const a of words) for (const b of words) if (editRatio(a, b) !== ref(a, b)) bad.push([a.slice(0, 12), b.slice(0, 12)]);
+    return { bad, keys: [dupTitleKey(null), dupTitleKey('The Hobbit'), dupTitleKey('the hobbit'), dupAuthorKey('Tolkien, J.R.R.'), dupAuthorKey('J. R. R. Tolkien')] };
+  });
+  check('edit distance matches the plain version on every pair', ed.bad.length === 0, J(ed.bad));
+  check('title and author keys read as before', J(ed.keys) === J(['', 'hobbit', 'hobbit', 'j r r tolkien', 'j r r tolkien']), J(ed.keys));
+
   // ── Refresh skips files that did not change ─────────────────────────
   await page.evaluate(() => {
     localStorage.setItem('booklogger.datarepo', JSON.stringify({ owner: 'me', repo: 'data', branch: 'main' }));

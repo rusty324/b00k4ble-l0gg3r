@@ -77,6 +77,9 @@ function dupCandidatePairs(kind, arr) {
 // "Not duplicates" is never linked. Each group: { recs (oldest first),
 // best: id → strongest link to another member {score, why}, weakest }.
 function scoredDuplicateGroups(kind, min = 100) {
+  return withDupMemo(() => scoreGroups(kind, min));
+}
+function scoreGroups(kind, min) {
   const arr = collectionArray(kind);
   const parent = arr.map((_, i) => i);
   const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
