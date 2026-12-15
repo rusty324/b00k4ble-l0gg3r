@@ -38,6 +38,19 @@ const stampsOf = (r) => {
   return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
 };
 
+// What a file that should be a list of records holds instead, for an error
+// message: enough to tell an export, another tool's file and a damaged one
+// apart without opening the repo.
+export function describeShape(data) {
+  if (data === null) return 'null';
+  if (typeof data === 'string') return `a text string (${data.length} characters)`;
+  if (typeof data !== 'object') return `a ${typeof data}`;
+  const keys = Object.keys(data);
+  if (!keys.length) return 'an empty JSON object';
+  const shown = keys.slice(0, 6).map((k) => `"${k}"`).join(', ');
+  return `a JSON object with ${keys.length === 1 ? 'the key' : 'the keys'} ${shown}${keys.length > 6 ? ', …' : ''}`;
+}
+
 export class ResolutionNeededError extends Error {
   constructor(collection) {
     super(`${collection}: this device and the data repo differ; choose how to combine them`);
@@ -64,6 +77,12 @@ export class ResolutionNeededError extends Error {
  *                   asked before the first write of a collection to a repo
  *                   that already has that file: return true to hold it for
  *                   resolve() rather than merging automatically.
+ * @param {(data:any, collection:string)=>any} [opts.unwrap] maps what a
+ *                   collection's file holds to its list of records: return
+ *                   the list for a shape the app knows (an export it wrote
+ *                   that was put in the repo by hand, say), anything else
+ *                   unchanged. Applied on every read, so the next push
+ *                   writes the file back as a plain list.
  */
 export function createStore(opts) {
   const {
@@ -78,6 +97,7 @@ export function createStore(opts) {
     retryMs = 30000,
     holdFirstMerge = null,
     cacheSource = () => null,
+    unwrap = (data) => data,
   } = opts;
 
   const REPO_KEY = `${appId}.datarepo`;
@@ -169,14 +189,16 @@ export function createStore(opts) {
   // `stale: true` marks an envelope that only a retired password opened: its
   // content is readable, but the file still has to be rewritten.
   async function deserializeFile(path, parsed) {
+    const collection = Object.keys(files).find((k) => files[k] === path);
+    const shape = (data) => (collection ? unwrap(data, collection) : data);
     if (!isEnvelope(parsed)) {
       lockedPaths.delete(path);
-      return { data: parsed };
+      return { data: shape(parsed) };
     }
     const tries = [password(), ...retired].filter(Boolean);
     for (const [i, pw] of tries.entries()) {
       try {
-        const data = await decryptJson(parsed, pw);
+        const data = shape(await decryptJson(parsed, pw));
         lockedPaths.delete(path);
         return i === 0 && pw === password() ? { data } : { data, stale: true };
       } catch {
@@ -464,7 +486,9 @@ export function createStore(opts) {
       throw new Error('That version is encrypted with a password this device does not have.');
     }
     if (res.data == null) return [];
-    if (!Array.isArray(res.data)) throw new Error(`${path} at that version isn't a list of records.`);
+    if (!Array.isArray(res.data)) {
+      throw new Error(`${path} at that version isn't a list of records: it holds ${describeShape(res.data)}.`);
+    }
     const fn = migrate[collection];
     return fn ? res.data.map(fn) : res.data;
   }
@@ -545,15 +569,17 @@ export function createStore(opts) {
       // edit stays queued and uploads once the file is moved or the folder
       // changed.
       if (res.data != null && !Array.isArray(res.data)) {
-        const err = new Error(`${path} in the data repo isn't a list of records, so it won't be overwritten. `
+        const err = new Error(`${path} in the data repo isn't a list of records (it holds ${describeShape(res.data)}), so it won't be overwritten. `
           + 'Your library is safe on this device. Move or delete that file in the repo, or choose a folder that belongs only to this app.');
         err.name = 'ShapeError';
         throw err;
       }
       remote = res.data ?? null;
       sha = f.sha;
+      badShape.delete(path);
     } catch (e) {
       if (!(e instanceof NotFoundError)) throw e;
+      badShape.delete(path);
     }
     const local = cache.getData(path) ?? [];
     const edited = remote ? cache.getDirtyIds(path) : null;
@@ -658,6 +684,11 @@ export function createStore(opts) {
 
   // ---------- background refresh ----------
 
+  // Collection files last seen in the repo holding something other than a
+  // list, by path. Kept across refreshes: an unchanged sha is not re-read,
+  // and the problem must not read as fixed just because nothing moved.
+  const badShape = new Map();
+
   async function refresh() {
     if (!canSync() || !navigator.onLine) return;
     try {
@@ -681,18 +712,29 @@ export function createStore(opts) {
               cache.setSha(path, sha);
               const local = cache.getData(path);
               if (Array.isArray(local) && local.length) cache.markDirty(path);
+              // Anything but a `null` is reported: a device with nothing of
+              // its own to push (a new one) would otherwise just show an
+              // empty library with sync saying all is well.
+              if (res.data != null) {
+                const err = new Error(`${path} in the data repo isn't a list of records (it holds ${describeShape(res.data)}), so nothing was read from it.`);
+                err.name = 'ShapeError';
+                badShape.set(path, err);
+              } else badShape.delete(path);
               continue;
             }
+            badShape.delete(path);
             cache.setData(path, res.data);
             cache.setSha(path, sha);
             emit({ type: 'changed', collection });
           }
         } catch (e) {
           if (!(e instanceof NotFoundError)) throw e; // absent file = empty collection
+          badShape.delete(path);
         }
       }
       await onRefresh();
-      if (!cache.getQueue().length) setStatus('ok');
+      if (badShape.size) setStatus('error', badShape.values().next().value);
+      else if (!cache.getQueue().length) setStatus('ok');
     } catch (e) {
       if (e instanceof AuthError) setStatus('error', e);
       // A file that arrives but will not parse is not a flaky network: a
