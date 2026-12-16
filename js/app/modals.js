@@ -185,7 +185,7 @@ function saveBook() {
   const author     = document.getElementById('f-author').value.trim();
   const seriesName = canonicalSeriesName(document.getElementById('f-series').value.trim(), editingId);
   const seriesIdx  = document.getElementById('f-seriesIndex').value.trim();
-  const series     = seriesName && seriesIdx ? `${seriesName} #${seriesIdx}` : seriesName;
+  const series     = joinSeries(seriesName, seriesIdx);
   const { subseries, subsubseries } = series ? readSeriesForm('f', 'books', editingId) : { subseries: '', subsubseries: '' };
   const coverUrl   = document.getElementById('f-coverUrl').value.trim();
   const links      = readLinksField('f');

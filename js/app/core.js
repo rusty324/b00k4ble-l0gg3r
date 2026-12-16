@@ -405,7 +405,11 @@ function preferredSpellings(values) {
 // edited as two inputs. Every reader splits it here. A bundle — an omnibus
 // holding books 1 to 3 — is "Name #1-3", with any dash (iOS may have made a
 // typed "-" into "–").
-const SERIES_NUMBERED = /^(.+?)[\s#]+(\d+(?:\.\d+)?(?:\s*[-\u2010-\u2015]\s*\d+(?:\.\d+)?)?)$/;
+// A number may be written without its leading zero (".5"): older saves
+// stored it that way, and joinSeries now adds the zero.
+const SERIES_NUM = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
+const SERIES_NUMBERED = new RegExp(`^(.+?)[\\s#]+(${SERIES_NUM}(?:\\s*[-\\u2010-\\u2015]\\s*${SERIES_NUM})?)$`);
+const SERIES_NUMBER_ONLY = new RegExp(`^${SERIES_NUM}(?:\\s*[-\\u2010-\\u2015]\\s*${SERIES_NUM})?$`);
 function splitSeries(series) {
   const s = String(series || '').trim();
   const m = s.match(SERIES_NUMBERED);
@@ -508,7 +512,19 @@ function seriesLine(r) {
   return [r.series, r.subseries, r.subsubseries].map(seriesText).filter(Boolean).join(' · ');
 }
 // "Name #N", or just "Name", or '' with no name.
-const joinSeries = (name, number) => (name ? (number !== '' && number != null ? `${name} #${number}` : name) : '');
+// What a typed number field holds, as stored: "#2" -> "2", ".5" -> "0.5",
+// "1 - 3" -> "1-3". Anything that is not a number or a range gives '': saved
+// as "Name #abc" it would not split back, and the book would land in a new
+// series called "Name #abc".
+function cleanSeriesNumber(number) {
+  const s = String(number == null ? '' : number).trim().replace(/^#+\s*/, '').replace(/\s+/g, '');
+  if (!SERIES_NUMBER_ONLY.test(s)) return '';
+  return s.replace(/(^|[-\u2010-\u2015])\./g, '$10.');
+}
+const joinSeries = (name, number) => {
+  const n = cleanSeriesNumber(number);
+  return name ? (n ? `${name} #${n}` : name) : '';
+};
 
 // Gaps in a series the user chose to stop being told about ("What am I
 // missing?" → Ignore). Kept on the series's books themselves, so it syncs
