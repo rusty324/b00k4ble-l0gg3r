@@ -11,6 +11,8 @@ function openAddModal() {
   ['f-title', 'f-subtitle', 'f-author', 'f-year', 'f-series', 'f-seriesIndex', 'f-notes', 'f-coverUrl', 'f-ol', 'f-finished']
     .forEach(id => document.getElementById(id).value = '');
   paintCoverPreview('f-coverUrl');
+  // A year a lookup filled on an earlier form is not this form's.
+  delete document.getElementById('f-year').dataset.lookupFilled;
   setGenreValues('f-genre', []);
   setLinksField('f', []);
   closeOlAC();
@@ -40,6 +42,7 @@ function openEditModal(id) {
   document.getElementById('f-title').value  = b.title;
   document.getElementById('f-subtitle').value = b.subtitle || '';
   document.getElementById('f-year').value = b.year || '';
+  delete document.getElementById('f-year').dataset.lookupFilled;   // a saved year is the user's
   document.getElementById('f-author').value = b.author || '';
   document.getElementById('f-finished').value = b.finished || '';
   setSeriesFields(b.series);

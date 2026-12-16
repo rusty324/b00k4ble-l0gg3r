@@ -223,6 +223,7 @@ function openPrefilledForm(code, info, isBookPath) {
       if (info.coverUrl) document.getElementById('f-coverUrl').value = info.coverUrl;
       addGenreValues('f-genre', genresFromSubjects(info.subjects));
       if (info.series) fillSeriesFromLookup(info.series);
+      if (info.year) fillYearFromLookup(info.year);
     }
   } else {
     openWishlistModal(null);
@@ -244,7 +245,7 @@ function quickAddScanned(code, info, isBookPath) {
 
   if (activeTab === 'books') {
     const b = normalizeBook({
-      id: newId(), title: info.title, subtitle: info.subtitle || '', author: info.author || '', series: info.series || '',
+      id: newId(), title: info.title, subtitle: info.subtitle || '', author: info.author || '', series: info.series || '', year: info.year || '',
       genre: genresFromSubjects(info.subjects), formats: ['physical'], status: 'want', notes: '',
       rating: 0, coverUrl: info.coverUrl || '', isbn: code,
     });

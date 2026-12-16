@@ -131,7 +131,10 @@ async function lookupASIN(raw) {
     subtitle: book.subtitle ? String(book.subtitle).trim() : '',
     author: authors.join(', '),
     narrator: (book.narrators || []).map(n => n.name).filter(Boolean).join(', '),
-    year: book.releaseDate ? String(book.releaseDate).slice(0, 4) : '',
+    // The audiobook's release, not the book's first publication: a later
+    // recording of an older book says the later year. Picking it asks Open
+    // Library for the work's year (audibleFirstPublished).
+    year: yearFromDate(book.releaseDate),
     coverUrl: book.image || '',
     isbn: book.isbn || '',
     asin: book.asin || asin,
@@ -234,7 +237,7 @@ async function olSearch(query) {
     const out = [];
     if (aud.status === 'fulfilled' && aud.value) out.push(aud.value);
     if (ol.status === 'fulfilled' && ol.value) out.push({
-      source: 'ol', title: ol.value.title, subtitle: ol.value.subtitle || '', author: ol.value.author, year: '',
+      source: 'ol', title: ol.value.title, subtitle: ol.value.subtitle || '', author: ol.value.author, year: ol.value.year || '',
       coverUrl: ol.value.coverUrl || '', isbn: id, subjects: ol.value.subjects, series: ol.value.series || '',
     });
     if (out.length) return out;
@@ -246,7 +249,7 @@ async function olSearch(query) {
     const isbn = q.replace(/[^0-9Xx]/g, '');
     const info = await lookupISBN(isbn);
     return info ? [{
-      source: 'ol', title: info.title, subtitle: info.subtitle || '', author: info.author, year: '',
+      source: 'ol', title: info.title, subtitle: info.subtitle || '', author: info.author, year: info.year || '',
       coverUrl: info.coverUrl || '', isbn, subjects: info.subjects, series: info.series || '',
     }] : [];
   }
@@ -379,6 +382,30 @@ function addOwnershipLink(url) {
   if (links && !links.value.trim()) { links.value = url; previewLinks('f'); }
 }
 
+// The form's "First published" year from a lookup, unless the user typed
+// their own: blank, or a value the last lookup put there, may be replaced;
+// anything else is kept. -> whether it was filled.
+function fillYearFromLookup(year) {
+  const el = document.getElementById('f-year');
+  const y = yearFromDate(year);
+  if (!el || !y) return false;
+  const cur = el.value.trim();
+  if (cur && cur !== el.dataset.lookupFilled) return false;
+  el.value = y;
+  el.dataset.lookupFilled = y;
+  return true;
+}
+
+// An Audible hit's date is the audiobook's release. The book may be older,
+// so Open Library is asked for the work's first-published year — by the
+// audiobook's ISBN when it has one, else by title and author — and the
+// earlier of the two is kept. Failure keeps the release year.
+async function audibleFirstPublished(r) {
+  let y = r.isbn ? await olFirstPublishYear({ isbn: r.isbn }) : '';
+  if (!y) y = await olFirstPublishYear({ title: r.title, author: r.author });
+  return earliestYear(y, r.year);
+}
+
 function olPick(i) {
   const r = _olResults[i];
   if (!r) return;
@@ -391,6 +418,7 @@ function olPick(i) {
   if (r.author) document.getElementById('f-author').value = r.author;
   if (r.coverUrl) document.getElementById('f-coverUrl').value = r.coverUrl;
   if (r.series)   fillSeriesFromLookup(r.series);
+  if (r.year)     fillYearFromLookup(r.year);
   if (r.kindle) {
     // A Kindle edition: its ASIN goes on an e-book copy (not the print copy a
     // bare ASIN would land on), with a link that opens it in Kindle.
@@ -419,12 +447,14 @@ function olPick(i) {
   paintDup('books');      // already in the library? (title/author/ISBN/ASIN all set now)
 
   const seq = ++_olGenreSeq;
+  // Only if this is still the pick on screen: a second pick, or the form
+  // closing, makes a late answer stale.
+  const current = () => seq === _olGenreSeq && document.getElementById('modal').classList.contains('open');
+  if (r.source === 'audible') audibleFirstPublished(r).then(y => { if (current()) fillYearFromLookup(y); });
   const say = added => { if (added.length) olHint(`${filledFrom} · genre: ${added.join(', ')}`); };
   if (Array.isArray(r.subjects)) say(addGenreValues('f-genre', genresFromSubjects(r.subjects)));
   else if (r.key) olWorkSubjects(r.key).then(subs => {
-    // Only if this is still the pick on screen: a second pick, or the form
-    // closing, makes this answer stale.
-    if (seq !== _olGenreSeq || !document.getElementById('modal').classList.contains('open')) return;
+    if (!current()) return;
     say(addGenreValues('f-genre', genresFromSubjects(subs)));
   });
 }
