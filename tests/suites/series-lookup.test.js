@@ -38,6 +38,7 @@ const TITLES = { [EXPANSE]: 'Leviathan Wakes', [STORM]: 'The Way of Kings', [KK]
       return json({ [`ISBN:${isbn}`]: { title: TITLES[isbn], authors: [{ name: 'Someone' }],
         subjects: isbn === HP ? [{ name: 'Magic' }, { name: 'series:Harry_Potter' }] : [{ name: 'Fiction' }] } });
     }
+    if (u.includes('/search.json')) return json({ docs: [] });   // the first-published year ask
     const m = u.match(/\/isbn\/(\d+)\.json/);
     if (m && EDITIONS[m[1]]) return json(EDITIONS[m[1]]);
     return r.fulfill({ status: 404, body: '' });

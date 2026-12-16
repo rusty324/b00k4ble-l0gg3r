@@ -150,6 +150,49 @@ function scanCacheSet(code, hit, data) {
 }
 
 
+// ─── FIRST PUBLISHED ──────────────────────────────────────────────────
+// The book form's year is when the book first came out (it orders a series
+// by publication). An edition's date is not that — a 2011 paperback of a 1965
+// novel says 2011 — so Open Library's work-level first_publish_year is asked
+// for first, and an edition or audiobook date is only a fallback. Where both
+// are known the earlier wins: a book cannot first come out after one of its
+// editions.
+
+// A year out of a catalogue date however it is written: "2011", "March 2011",
+// "Oct 5, 2010", "2010-10-05T00:00:00Z", "c1999", "[1985?]". '' when there is
+// none, or it is not a plausible year (before 1000 or after next year).
+function yearFromDate(s) {
+  const m = String(s == null ? '' : s).match(/(?:^|\D)(\d{4})(?!\d)/);
+  if (!m) return '';
+  const y = +m[1];
+  return y >= 1000 && y <= new Date().getFullYear() + 1 ? String(y) : '';
+}
+
+// The earliest of some years, ignoring blanks. '' when none is known.
+function earliestYear(...years) {
+  const ys = years.map(yearFromDate).filter(Boolean).map(Number);
+  return ys.length ? String(Math.min(...ys)) : '';
+}
+
+// Open Library's first-published year for a work, found by ISBN or else by
+// title and author. -> "1965", '' when Open Library has no year for it, or
+// null when it could not be asked (offline, timed out, an error), so a caller
+// can tell "none" from "try again later". By title, only an exact title match
+// counts: a search's top hit for a short title can be another book.
+async function olFirstPublishYear({ isbn, title, author } = {}) {
+  const p = new URLSearchParams({ fields: 'title,first_publish_year', limit: '5' });
+  if (isbn) p.set('q', `isbn:${String(isbn).replace(/[^0-9Xx]/g, '')}`);
+  else if (title) { p.set('title', title); if (author) p.set('author', String(author).split(',')[0].trim()); }
+  else return '';
+  try {
+    const res = await fetchWithTimeout(`${OPENLIBRARY_SEARCH_URL}?${p}`);
+    if (!res.ok) return null;
+    const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+    const d = ((await res.json()).docs || []).find(x => x && x.first_publish_year && (isbn || norm(x.title) === norm(title)));
+    return d ? yearFromDate(d.first_publish_year) : '';
+  } catch { return null; }
+}
+
 // ─── METADATA LOOKUP ──────────────────────────────────────────────────
 // Bounded fetch — without this a stalled request leaves the user staring at
 // "Looking up…" with no way forward.
@@ -257,6 +300,15 @@ function genresFromSubjects(subjects, max = 3) {
 const subjectNames = subs => (subs || []).map(s => (s && typeof s === 'object' ? s.name : s))
   .filter(Boolean).map(String).slice(0, 60);
 
+// The year a lookup reports: the work's first-published year, or the
+// edition's when that is all there is (the earlier of the two when both are
+// known). When Open Library could not be asked (y null) and the edition gives
+// nothing, year is left out, so a cached hit asks again next time.
+function setLookupYear(out, y) {
+  const year = earliestYear(y, out.editionYear);
+  if (year || y !== null) out.year = year;
+}
+
 async function lookupISBN(isbn) {
   const cached = scanCacheGet(isbn);
   // A hit cached before subjects were kept has none to offer, so it is
@@ -265,15 +317,22 @@ async function lookupISBN(isbn) {
   // A hit cached before subtitles were kept apart has its subtitle baked
   // into the title, so it is looked up again too.
   if (cached !== undefined && (cached === null || (Array.isArray(cached.subjects) && 'subtitle' in cached))) {
+    if (!cached) return cached;
+    let out = cached;
     // A hit cached before series were looked up (or before a Hardcover token
     // was saved) asks for the series alone, not the whole record again.
-    if (cached && seriesLookupStale(cached)) {
-      const s = await lookupSeries(isbn, cached.subjects);
-      const out = { ...cached, series: s.series || cached.series || '', seriesHc: s.hc };
-      scanCacheSet(isbn, true, out);
-      return out;
+    if (seriesLookupStale(out)) {
+      const s = await lookupSeries(isbn, out.subjects);
+      out = { ...out, series: s.series || out.series || '', seriesHc: s.hc };
     }
-    return cached;
+    // Likewise a hit cached before the first-published year was kept (or
+    // when Open Library could not be asked for it) asks for the year alone.
+    if (!('year' in out)) {
+      const y = await olFirstPublishYear({ isbn });
+      if (y !== null) out = { ...out, year: earliestYear(y, out.editionYear) };
+    }
+    if (out !== cached) scanCacheSet(isbn, true, out);
+    return out;
   }
 
   try {
@@ -289,9 +348,11 @@ async function lookupISBN(isbn) {
           coverUrl: (rec.cover && (rec.cover.medium || rec.cover.large)) || '',
           subjects: subjectNames(rec.subjects),
           source: 'Open Library',
+          editionYear: yearFromDate(rec.publish_date),
         };
-        const s = await lookupSeries(isbn, out.subjects);
+        const [s, y] = await Promise.all([lookupSeries(isbn, out.subjects), olFirstPublishYear({ isbn })]);
         out.series = s.series; out.seriesHc = s.hc;
+        setLookupYear(out, y);
         scanCacheSet(isbn, true, out);
         return out;
       }
@@ -313,11 +374,14 @@ async function lookupISBN(isbn) {
           // BISAC-style "Fiction / Fantasy / Epic": each level is a subject.
           subjects: (v.categories || []).flatMap(c => String(c).split('/')).map(s => s.trim()).filter(Boolean),
           source: 'Google Books',
+          editionYear: yearFromDate(v.publishedDate),
         };
-        // Open Library may still have an edition record with a series even
-        // when its /api/books answer was empty or failed.
-        const s = await lookupSeries(isbn, []);
+        // Open Library may still have an edition record with a series, and
+        // the work's first-published year, even when its /api/books answer
+        // was empty or failed.
+        const [s, y] = await Promise.all([lookupSeries(isbn, []), olFirstPublishYear({ isbn })]);
         out.series = s.series; out.seriesHc = s.hc;
+        setLookupYear(out, y);
         scanCacheSet(isbn, true, out);
         return out;
       }
