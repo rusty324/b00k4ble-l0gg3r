@@ -174,6 +174,7 @@ function render() {
     </div>`;
     document.getElementById('pagination').innerHTML = '';
     if (summary) summary.hidden = true;
+    if (typeof closeSeriesSheet === 'function') closeSeriesSheet();   // its series has no books left
     return;
   }
 

@@ -253,6 +253,8 @@ function bulkMerge() {
     _bulk.ids = new Set();
     refreshOpenSheet();
     paintBulk();
+    // Rows merged away leave the sheet shorter: keep the merged book in view.
+    document.querySelector(`#seriesModal.open [data-detail="books:${merged.id}"]`)?.scrollIntoView({ block: 'nearest' });
     flashBanner(`Merged ${ids.length} ${bulkNoun(kind, ids.length)} into “${merged.title}”.`, true);
   } });
 }
