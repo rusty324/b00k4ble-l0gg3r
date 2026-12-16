@@ -3,7 +3,8 @@
 // paths, and out of a sentence around the link); Open Library is asked for
 // it; a hit fills the form with an e-book copy and a Kindle link; a miss still
 // files the ASIN and link; short a.co links say why they cannot be read. An
-// Audible link still fills its ownership link (as a pill). Both services are
+// Audible hit fills an audiobook copy but no Audible link: finding a book
+// there is no sign of owning it there. Both services are
 // faked here — no request leaves the page.
 const { launch, BASE, reporter } = require('../lib');
 const { check, finish, crash } = reporter();
@@ -148,9 +149,10 @@ const KSHARE = `https://read.amazon.com/kp/kshare?asin=${ASIN}&id=abcDEF123`;
   check('a store link asks both Open Library and Audible', calls.ol.length >= 1 && calls.aud.length >= 1, J(calls));
   check('…and an Audible hit is badged Audible', /Dungeon Crawler Carl/.test(await page.textContent('#ol-ac')) && /Audible/.test(await page.textContent('#ol-ac .src-badge')));
   await page.evaluate(() => olPick(0)); await page.waitForTimeout(200);
-  check('…and fills an audiobook copy and the Audible link (as a pill — it used to look for the old text box)',
-    (await page.evaluate(() => bookCopiesForSave())).some(c => c.format === 'audio' && c.narrator === 'Jeff Hays') &&
-    J(await page.evaluate(() => _linkPills.f)) === J(['https://www.audible.com/pd/B08J3SRN3X']));
+  const c4 = await page.evaluate(() => bookCopiesForSave());
+  check('…and fills an audiobook copy, in place of the untouched print copy a new form starts with',
+    J(c4.map(c => c.format)) === J(['audio']) && c4[0].narrator === 'Jeff Hays' && c4[0].asin === 'B08J3SRN3X', J(c4));
+  check('…but adds no Audible link: found there is not owned there', J(await page.evaluate(() => _linkPills.f || [])) === '[]');
   await page.evaluate(() => closeModal());
 
   // ── 5. A link from Audible itself, as before ───────────────────────
@@ -159,7 +161,7 @@ const KSHARE = `https://read.amazon.com/kp/kshare?asin=${ASIN}&id=abcDEF123`;
   await lookup('https://www.audible.com/pd/Dungeon-Crawler-Carl-Audiobook/B08J3SRN3X');
   check('an Audible link goes to Audible alone', calls.ol.length === 0 && /Dungeon Crawler Carl/.test(await page.textContent('#ol-ac')));
   await page.evaluate(() => olPick(0)); await page.waitForTimeout(200);
-  check('…and a second Audible link is not added when one is there', await page.evaluate(() => _linkPills.f.length) === 1);
+  check('…and adds no Audible link either', (await page.evaluate(() => (_linkPills.f || []).length)) === 0);
   await page.evaluate(() => closeModal());
 
   // ── 6. A short link says why it cannot be read ─────────────────────

@@ -8,16 +8,22 @@
 // Search, scan and Identify fill a copy through fillBookCopy().
 
 let _bookCopies = [];
+// The print copy a new book's form starts with, while it is still untouched:
+// a lookup that adds a copy in another format takes its place.
+let _defaultCopyId = null;
 
 const BOOK_FORMAT_NAME = { physical: 'Physical', ebook: 'E-book', audio: 'Audiobook' };
 
 function setBookCopies(copies) {
   _bookCopies = (copies || []).map(c => ({ ...c }));
+  _defaultCopyId = null;
   syncBookFormatButtons();
   renderBookCopies();
 }
 // The old entry point: a fresh form with these formats, one copy each.
 function setFormats(vals) { setBookCopies((vals || []).map(format => ({ id: newCopyId(), format }))); }
+// A new book's form: one print copy, replaced by a lookup's copy until edited.
+function setDefaultBookCopy() { setFormats(['physical']); _defaultCopyId = _bookCopies[0].id; }
 // Adds a copy in this format unless there is one.
 function tickFormat(format) {
   if (!_bookCopies.some(c => c.format === format)) { _bookCopies.push({ id: newCopyId(), format }); syncBookFormatButtons(); renderBookCopies(); }
@@ -36,6 +42,7 @@ function syncBookFormatButtons() {
 
 // A format button: on adds a copy, off removes that format's copies.
 function toggleBookFormat(format, on) {
+  _defaultCopyId = null;   // a format chosen by hand is kept
   if (on) tickFormat(format);
   else { _bookCopies = _bookCopies.filter(c => c.format !== format); syncBookFormatButtons(); renderBookCopies(); }
 }
@@ -73,6 +80,7 @@ function renderBookCopies() {
 function setBookCopyField(i, el) {
   const c = _bookCopies[i];
   if (!c) return;
+  _defaultCopyId = null;
   c[el.dataset.field] = el.value;
   if (el.dataset.field === 'format') {
     if (c.format !== 'audio') delete c.narrator;
@@ -97,19 +105,32 @@ function removeBookCopy(i) {
   renderBookCopies();
 }
 
-// From a search pick, a scan or Identify: the identifiers go on the copy they
-// describe — an Audible result on the audiobook, a scanned ISBN on the print
-// copy — adding that copy if the form has none in the format. Only fills
-// blanks, so a copy already typed in is not overwritten.
+// From a search pick, a scan or Identify. The identifiers go on a copy of
+// the format they describe: an Audible result on an audiobook, a Kindle one
+// on an e-book, an Open Library ISBN on an e-book too (finding it says
+// nothing about a print copy), a scanned barcode on the print copy.
+// A copy of that format takes them while it has a blank they would fill and
+// no different ISBN or ASIN; if every one is full, the lookup is another
+// edition and gets a copy of its own. Only blanks are filled, so a copy
+// already typed in is not overwritten. Returns the copy.
 function fillBookCopy({ format, isbn, asin, narrator }) {
-  const want = format || (narrator ? 'audio' : isbn ? 'physical' : null);
-  let c = want ? _bookCopies.find(x => x.format === want) : null;
-  if (!c && !want) c = _bookCopies.find(x => x.format === 'audio' || x.format === 'ebook') || _bookCopies[0];
-  if (!c && want && _bookCopies.length === 1 && !format && !_bookCopies[0].isbn && !_bookCopies[0].asin) c = _bookCopies[0];
-  if (!c) { c = { id: newCopyId(), format: want || 'physical' }; _bookCopies.push(c); }
-  if (isbn && !c.isbn) c.isbn = isbn;
-  if (asin && !c.asin) c.asin = asin;
-  if (narrator && c.format === 'audio' && !c.narrator) c.narrator = narrator;
+  const fmt = format || 'ebook';
+  const want = { isbn: cleanIsbn(isbn), asin: cleanAsin(asin), narrator: fmt === 'audio' ? (narrator || '') : '' };
+  const keys = Object.keys(want).filter(k => want[k]);
+  if (!keys.length) return null;
+  const clash = c => (want.isbn && c.isbn && cleanIsbn(c.isbn) !== want.isbn) || (want.asin && c.asin && cleanAsin(c.asin) !== want.asin);
+  const same = _bookCopies.filter(c => c.format === fmt && !clash(c));
+  let c = same.find(x => keys.some(k => !x[k])) || same[0];   // the second: already holds all of it
+  if (!c) {
+    c = { id: newCopyId(), format: fmt };
+    // The untouched print copy a new form starts with gives way to it.
+    const i = _bookCopies.findIndex(x => x.id === _defaultCopyId && x.format === 'physical' && !x.isbn && !x.asin && !x.edition && !x.set && !x.note);
+    if (i !== -1 && fmt !== 'physical') _bookCopies.splice(i, 1);
+    _bookCopies.push(c);
+  }
+  _defaultCopyId = null;
+  for (const k of keys) if (!c[k]) c[k] = k === 'narrator' ? narrator : k === 'isbn' ? isbn : asin;
   syncBookFormatButtons();
   renderBookCopies();
+  return c;
 }

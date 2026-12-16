@@ -16,7 +16,7 @@ function openAddModal() {
   closeOlAC();
   olHint('');
 
-  setFormats(['physical']);
+  setDefaultBookCopy();
   setRadio('status', 'want');
   updateStars(0);
   document.getElementById('fmt-error').style.display = 'none';
