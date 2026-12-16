@@ -5,6 +5,9 @@
 // ─── CONFIGURATION ────────────────────────────────────────────────────
 const PAGE_SIZE = 48;
 
+// "1 book", "0 books", "2 copies": a count with its noun in the right number.
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 
 // ─── OWNERSHIP LINKS ──────────────────────────────────────────────────
 // A link recorded by the user for where they own an item, in either of two

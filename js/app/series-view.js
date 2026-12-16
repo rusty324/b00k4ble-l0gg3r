@@ -158,7 +158,7 @@ function stripStyle(e) {
 
 function seriesLabel(e) {
   const total = e.all.length, shown = e.members.length;
-  const books = shown === total ? `${shown} book${shown === 1 ? '' : 's'}` : `${shown} of ${total} books`;
+  const books = shown === total ? `${shown} book${shown === 1 ? '' : 's'}` : `${shown} of ${plural(total, 'book')}`;
   const bits = [`<strong>${books}</strong>`];
   if (e.subs) { const n = e.subs.filter(g => g.key).length; bits.push(`${n} sub-series`); const gaps = e.subs.reduce((t, g) => t + g.missing.length, 0); if (gaps) bits.push(`${gaps} gap${gaps === 1 ? '' : 's'}`); }
   if (e.max) bits.push(`#1–${e.max}`, e.missing.length ? `${e.missing.length} gap${e.missing.length === 1 ? '' : 's'}` : 'no gaps');
@@ -170,6 +170,11 @@ function seriesLabel(e) {
 const phoneNote = e => !e.max ? '' : e.missing.length
   ? `<span class="series-gaps">${e.missing.length} gap${e.missing.length === 1 ? '' : 's'} in #1–${e.max}</span>`
   : `<span>#1–${e.max}, no gaps</span>`;
+
+// The Series view's select button: "Select this book" for a one-book series.
+const selectSeriesLabel = n => n === 1 ? 'Select this book' : `Select these ${n} books`;
+// "2 of 5 read"; a one-book series just says whether it is read.
+const readOfLabel = (read, n) => n === 1 ? (read ? 'read' : 'unread') : `${read} of ${n} read`;
 
 const gapText = e => e.missing.length ? `Missing ${compressRanges(e.missing, '#').replace(/–#/g, '–')}` : '';
 
@@ -250,7 +255,7 @@ function subSectionHtml(e, g) {
       <div class="series-gaps">${esc(gapText(g))}</div>` : ''}
       <div class="vol-chips">${g.members.map(b => volumeChip(b, !!g.key, g.dupes)).join('')}</div>
       <div class="series-sub-foot">
-        <span class="series-sub-progress" role="img" aria-label="${g.read} of ${g.members.length} read"><span style="width:${Math.round(100 * g.read / g.members.length)}%"></span></span>
+        <span class="series-sub-progress" role="img" aria-label="${readOfLabel(g.read, g.members.length)}"><span style="width:${Math.round(100 * g.read / g.members.length)}%"></span></span>
         <span>${nextUnread(g.members) ? `Next unread: ${esc(nextUnread(g.members).title)}` : 'All read'}</span>
         ${g.dupes.size ? `<span class="series-fix">${g.dupes.size} books share a number</span>` : ''}
       </div>
@@ -282,7 +287,7 @@ function seriesRow(e) {
           <div class="series-gaps">${esc(gapText(e))}</div>
           <div class="series-foot"><span>${e.members.length} book${e.members.length === 1 ? '' : 's'}</span>${phoneNote(e)}</div>
         </div>
-        <div class="series-meta">${formatBadges(e.members)}<span class="series-read">${read} of ${e.members.length} read</span></div>
+        <div class="series-meta">${formatBadges(e.members)}<span class="series-read">${readOfLabel(read, e.members.length)}</span></div>
         <button type="button" class="series-chev" data-series-toggle="${esc(e.key)}" aria-expanded="${open}" aria-controls="${id}"
                 aria-label="${open ? 'Hide' : 'Show'} volumes of ${esc(e.name)}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -291,7 +296,7 @@ function seriesRow(e) {
       ${open ? `<div class="series-vols" id="${id}">
         <div class="series-vols-head">
           <span>${whole} numbered${e.other ? ` · ${e.other} other (dashed)` : ''}. Tap a volume for its details.</span>
-          <button type="button" class="btn" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
+          <button type="button" class="btn" data-series-select="${esc(e.key)}">${selectSeriesLabel(e.members.length)}</button>
         </div>
         ${orderBarHtml(e.key)}
         ${orderListHtml(e.key) || (e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b, false, dupIds(e.members, m => splitSeries(m.series).number))).join('')}</div>`)}
@@ -320,7 +325,7 @@ function renderSeriesView(all, sort, grid) {
   const summary = document.getElementById('booksSummary');
   if (summary) {
     const n = entries.length.toLocaleString(), shown = filtered.length.toLocaleString(), allN = books.length.toLocaleString();
-    summary.innerHTML = `<strong>${n} ${entries.length === 1 ? 'entry' : 'entries'}</strong> · ${filtered.length === books.length ? `${allN} books` : `${shown} of ${allN} books`}`;
+    summary.innerHTML = `<strong>${n} ${entries.length === 1 ? 'entry' : 'entries'}</strong> · ${filtered.length === books.length ? `${allN} book${books.length === 1 ? '' : 's'}` : `${shown} of ${allN} book${books.length === 1 ? '' : 's'}`}`;
     summary.hidden = false;
   }
   grid.className = 'series-list';
@@ -426,7 +431,7 @@ function openSeriesSheet(key, redraw = false) {
       <div class="series-sheet-headtext">
         <h2 class="detail-title" id="seriesSheetTitle">${esc(e.name)}</h2>
         <div class="series-authors">${esc(topAuthors(e.members))}</div>
-        <div class="series-label"><strong>${e.members.length} book${e.members.length === 1 ? '' : 's'}</strong> · ${read} of ${e.members.length} read</div>
+        <div class="series-label"><strong>${e.members.length} book${e.members.length === 1 ? '' : 's'}</strong> · ${readOfLabel(read, e.members.length)}</div>
       </div>
       <button type="button" class="series-sheet-close" aria-label="Close" onclick="closeSeriesSheet()">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -434,7 +439,7 @@ function openSeriesSheet(key, redraw = false) {
     </div>
     ${e.max ? `<div class="series-strip series-strip-lg" role="img" aria-label="${esc(stripLabel(e))}" style="${stripStyle(e)}"></div>
       <div class="series-strip-ends"><span>#1</span><span class="series-gaps">${esc(gapText(e) || 'No gaps')}</span><span>#${e.max}</span></div>` : ''}
-    <button type="button" class="btn series-sheet-select" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
+    <button type="button" class="btn series-sheet-select" data-series-select="${esc(e.key)}">${selectSeriesLabel(e.members.length)}</button>
     ${orderBarHtml(e.key)}
     <div class="series-sheet-list">
       ${orderListHtml(e.key) || (e.subs ? e.subs.map(g => sheetSubHtml(g, rowHtml)).join('') : rows.map(r => rowHtml(r)).join(''))}
