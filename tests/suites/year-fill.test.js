@@ -159,7 +159,7 @@ const runToEnd = page => page.waitForFunction(() => !(_yearFill && _yearFill.run
     // Every listed book has a year field: type a missing year, or correct one.
     const row = n => `#yearFillBody li[data-id="${1700000000000 + n}"] .yf-year`;
     const filledIds = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody [data-group="filled"] li')].map(li => +li.dataset.id - 1700000000000));
-    check('years filled from Open Library are listed, to correct', J(filledIds.sort((a, b) => a - b)) === J([2, 4, 5, 8, 9, 10]), J(filledIds));
+    check('years filled from Open Library are listed, to correct (a picked one is settled)', J(filledIds.sort((a, b) => a - b)) === J([2, 4, 8, 9, 10]), J(filledIds));
     check('…each field showing the book\'s year', await page.inputValue(row(10)) === '1951' && await page.inputValue(row(9)) === '1872' && await page.inputValue(row(6)) === '');
     await stubPush(page);
     await page.locator('#yearFillBody [data-group="notfound"]').evaluate(d => { d.open = true; });
@@ -177,6 +177,19 @@ const runToEnd = page => page.waitForFunction(() => !(_yearFill && _yearFill.run
       (await years(page))[7] === '' && await page.locator(row(7)).getAttribute('aria-invalid') === 'true', await page.inputValue(row(7)));
     await page.fill(row(6), ''); await page.press(row(6), 'Tab');
     check('clearing a field clears the year', (await years(page))[6] === '');
+    await page.fill(row(6), '1970'); await page.press(row(6), 'Tab');
+
+    // Close and reopen: books given a year here have left the report.
+    await page.click('#yearFillBody button:has-text("Close")');
+    await page.evaluate(() => openYearFill());
+    const listed = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody li[data-id]')].map(li => +li.dataset.id - 1700000000000).sort((a, b) => a - b));
+    check('after Close, books given a year in the report are gone from it', !listed.includes(6) && !listed.includes(10) && !listed.includes(5), J(listed));
+    check('…and the rest stay, a rejected entry included', J(listed) === J([2, 3, 4, 7, 8, 9]), J(listed));
+    const sum2 = (await page.textContent('#yearFillSummary')).replace(/\s+/g, ' ');
+    check('…and leave the counts', !/not found/.test(sum2) && !/to pick/.test(sum2) && /1 skipped/.test(sum2), sum2);
+    // A settled book whose year is later cleared is listed again.
+    await page.evaluate(() => { books.find(x => x.id === 1700000000006).year = ''; save(); paintYearFill(); });
+    check('…unless its year is cleared again', await page.locator(row(6)).count() === 1);
 
     // Undo takes the bulk fill back (the pick was its own save, after it).
     const undoLabel = await page.evaluate(() => _undo.map(u => u.label));
