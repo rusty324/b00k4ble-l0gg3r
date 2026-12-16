@@ -266,7 +266,8 @@ function updatedAtOf(collection) {
   return r => {
     let t = idAsTime(r.id) || 0;
     const ts = st[r.id];
-    if (ts) for (const v of Object.values(ts)) if (Number.isFinite(v) && v > t) t = v;
+    // Arranging a series' reading order moves every book in it: not an edit of each.
+    if (ts) for (const [f, v] of Object.entries(ts)) if (Number.isFinite(v) && v > t && !READING_ORDER_FIELDS.includes(f)) t = v;
     const back = rs[r.id];
     if (Number.isFinite(back) && back > t) t = back;
     return t;

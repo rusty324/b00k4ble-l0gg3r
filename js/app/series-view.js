@@ -284,7 +284,8 @@ function seriesRow(e) {
           <span>${whole} numbered${e.other ? ` · ${e.other} other (dashed)` : ''}. Tap a volume for its details.</span>
           <button type="button" class="btn" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
         </div>
-        ${e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b, false, dupIds(e.members, m => splitSeries(m.series).number))).join('')}</div>`}
+        ${orderBarHtml(e.key)}
+        ${orderListHtml(e.key) || (e.subs ? e.subs.map(g => subSectionHtml(e, g)).join('') : `<div class="vol-chips">${e.members.map(b => volumeChip(b, false, dupIds(e.members, m => splitSeries(m.series).number))).join('')}</div>`)}
         ${seriesStoriesHtml(e.key)}
       </div>` : ''}
     </div>`;
@@ -424,8 +425,9 @@ function openSeriesSheet(key) {
     ${e.max ? `<div class="series-strip series-strip-lg" role="img" aria-label="${esc(stripLabel(e))}" style="${stripStyle(e)}"></div>
       <div class="series-strip-ends"><span>#1</span><span class="series-gaps">${esc(gapText(e) || 'No gaps')}</span><span>#${e.max}</span></div>` : ''}
     <button type="button" class="btn series-sheet-select" data-series-select="${esc(e.key)}">Select these ${e.members.length} book${e.members.length === 1 ? '' : 's'}</button>
+    ${orderBarHtml(e.key)}
     <div class="series-sheet-list">
-      ${e.subs ? e.subs.map(g => sheetSubHtml(g, rowHtml)).join('') : rows.map(r => rowHtml(r)).join('')}
+      ${orderListHtml(e.key) || (e.subs ? e.subs.map(g => sheetSubHtml(g, rowHtml)).join('') : rows.map(r => rowHtml(r)).join(''))}
     </div>`;
   document.getElementById('seriesModal').classList.add('open');
   document.querySelector('#seriesBody .series-sheet-close')?.focus();
@@ -493,6 +495,7 @@ document.addEventListener('click', ev => {
 window.addEventListener('keydown', ev => {
   if (ev.key !== 'Escape' || !document.getElementById('seriesModal')?.classList.contains('open')) return;
   if (document.getElementById('detailModal')?.classList.contains('open') ||
+      document.getElementById('orderModal')?.classList.contains('open') ||
       document.getElementById('modal')?.classList.contains('open')) return;
   closeSeriesSheet();
 }, true);

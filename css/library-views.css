@@ -516,3 +516,25 @@ select.sort-select { font-family: 'DM Sans', sans-serif; background: var(--surfa
   .side-item { width: 100%; border: 0; border-radius: 8px; padding: 0 12px; }
   .side-item.on { background: var(--surface-alt, var(--row-tint)); box-shadow: inset 3px 0 0 var(--amber-200); }
 }
+
+/* Reading orders inside an expanded series and the phone sheet (js/app/reading-orders.js) */
+.order-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 12px; }
+.order-bar-label { font-size: 13px; color: var(--text-muted); margin-right: 4px; }
+.order-pick { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--ctl-border);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.order-pick.on { background: var(--text); border-color: var(--text); color: var(--surface); }
+.order-hint { font-size: 13px; color: var(--text-muted); margin: 0 0 8px; }
+.order-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.order-row { display: grid; grid-template-columns: 2.2em 1fr; column-gap: 8px; align-items: baseline;
+  padding: 8px 0; border-top: 1px solid var(--border); }
+.order-row:first-child { border-top: 0; }
+.order-n { grid-row: span 2; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
+.order-title { justify-self: start; background: none; border: 0; padding: 0; font: inherit; font-size: 15px; color: var(--text);
+  text-align: left; cursor: pointer; min-height: 24px; }
+.order-title:hover { text-decoration: underline; }
+.order-meta { font-size: 12px; color: var(--text-muted); }
+.order-row.is-read .order-title { color: var(--text-muted); }
+.order-row.is-next .order-n { color: var(--text); }
+.order-next { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: var(--owned); color: #0b1a14; font-weight: 600; }
+.order-arrange { min-height: 44px; }
+@media (max-width: 480px) { .order-pick { min-height: 44px; padding: 0 10px; } .order-bar-label { display: none; } }

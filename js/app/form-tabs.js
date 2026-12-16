@@ -13,7 +13,7 @@ const FORM_TABS = [['details', 'Details'], ['copies', 'Copies'], ['status', 'Sta
 // group matching none is in More.
 const FORM_TAB_FIELDS = {
   modal: {
-    details: ['#olSearchGroup', '#f-title', '#f-subtitle', '#f-author', '#f-series', '#f-genre', '#f-stories'],
+    details: ['#olSearchGroup', '#f-title', '#f-subtitle', '#f-author', '#f-series', '#f-year', '#f-genre', '#f-stories'],
     copies:  ['#fmt-physical', '#fmt-error', '#f-copies', '.copies-group'],
     status:  ['[name="status"]', '#f-finished-group', '#f-finished', '.star-btn'],
   },

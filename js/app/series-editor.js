@@ -281,8 +281,9 @@ function saveSeriesEditor() {
     } else continue;
     if (seriesText(r.series) === series && seriesText(r.subseries) === subseries) continue;
     const next = { ...r, series, subseries };
-    // Ignored gaps belong to a series (books): moving to another drops them.
-    if (kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r)) next.ignoredGaps = [];
+    // Ignored gaps belong to a series (books): moving to another drops them,
+    // and so do its places in that series' reading orders.
+    if (kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r)) Object.assign(next, { ignoredGaps: [], chronoOrder: null, customOrder: null });
     arr[i] = SERIES_NORMALIZE[kind](next);
     changed++;
   }
@@ -304,45 +305,49 @@ function handleSeriesEdBackdrop(e) {
 // Pointer events, so it works with a finger as well as a mouse (HTML5
 // drag-and-drop does not fire for touch on iPhone). The card follows the
 // pointer; the list reorders around it as it crosses the others' middles.
-let _sedDrag = null;
-document.addEventListener('pointerdown', e => {
-  const handle = e.target.closest?.('#sedList .sed-handle');
-  if (!handle || !_sed) return;
-  e.preventDefault();
-  const card = handle.closest('.sed-card');
-  handle.setPointerCapture?.(e.pointerId);
-  _sedDrag = { card, id: Number(card.dataset.id), startY: e.clientY, pointerId: e.pointerId };
-  card.classList.add('sed-dragging');
-});
-document.addEventListener('pointermove', e => {
-  if (!_sedDrag || e.pointerId !== _sedDrag.pointerId) return;
-  e.preventDefault();
-  const { card } = _sedDrag;
-  const list = card.parentElement;
-  card.style.transform = `translateY(${e.clientY - _sedDrag.startY}px)`;
-  const others = [...list.children].filter(c => c !== card);
-  const before = others.find(c => { const b = c.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
-  const next = before || null;
-  if (card.nextElementSibling !== next) {
-    const top = card.getBoundingClientRect().top;
-    list.insertBefore(card, next);
-    // Keep the card under the finger after it moved in the list.
-    _sedDrag.startY += card.getBoundingClientRect().top - top + 0;
-    card.style.transform = `translateY(${e.clientY - _sedDrag.startY}px)`;
-  }
-}, { passive: false });
-function endSedDrag(e) {
-  if (!_sedDrag || (e && e.pointerId !== _sedDrag.pointerId)) return;
-  const { card } = _sedDrag;
-  _sedDrag = null;
-  card.classList.remove('sed-dragging');
-  card.style.transform = '';
-  if (!_sed) return;
-  _sed.rows = [...document.querySelectorAll('#sedList .sed-card')].map(c => Number(c.dataset.id));
-  sedPaint();
+// Shared with the reading-order sheet (reading-orders.js): `handles` picks
+// the handles, `active` says the sheet is open, and `onDrop` gets the ids
+// (each card's data-id) in their new order.
+function dragList(handles, active, onDrop) {
+  let drag = null;
+  document.addEventListener('pointerdown', e => {
+    const handle = e.target.closest?.(handles);
+    if (!handle || !active()) return;
+    e.preventDefault();
+    const card = handle.closest('[data-id]');
+    handle.setPointerCapture?.(e.pointerId);
+    drag = { card, startY: e.clientY, pointerId: e.pointerId };
+    card.classList.add('sed-dragging');
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    const { card } = drag;
+    const list = card.parentElement;
+    card.style.transform = `translateY(${e.clientY - drag.startY}px)`;
+    const others = [...list.children].filter(c => c !== card);
+    const next = others.find(c => { const b = c.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; }) || null;
+    if (card.nextElementSibling !== next) {
+      const top = card.getBoundingClientRect().top;
+      list.insertBefore(card, next);
+      // Keep the card under the finger after it moved in the list.
+      drag.startY += card.getBoundingClientRect().top - top;
+      card.style.transform = `translateY(${e.clientY - drag.startY}px)`;
+    }
+  }, { passive: false });
+  const end = e => {
+    if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+    const { card } = drag;
+    drag = null;
+    card.classList.remove('sed-dragging');
+    card.style.transform = '';
+    if (!active()) return;
+    onDrop([...card.parentElement.querySelectorAll('[data-id]')].map(c => Number(c.dataset.id)));
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
 }
-document.addEventListener('pointerup', endSedDrag);
-document.addEventListener('pointercancel', endSedDrag);
+dragList('#sedList .sed-handle', () => !!_sed, ids => { _sed.rows = ids; sedPaint(); });
 
 // ─── where it opens from ──────────────────────────────────────────────
 // A detail sheet's series line: that title's whole series.

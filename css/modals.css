@@ -628,3 +628,4 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 .gh-log-shrank { color: var(--coral-600); }
 .gh-version .btn { margin-left: 6px; }
 .gh-restore-preview p { margin: 4px 0; }
+.order-actions { flex-wrap: wrap; }
