@@ -64,7 +64,7 @@ function renderStories() {
       <div class="story-series">
         <input type="text" class="plain" data-field="name" list="dl-story-series" autocomplete="off" maxlength="200" placeholder="Series"
                value="${esc(st.name)}" oninput="setStoryField(${i}, 'name', this.value)" aria-label="Series of story ${i + 1}">
-        <input type="text" class="plain series-num" data-field="number" autocomplete="off" maxlength="12" placeholder="#"
+        <input type="text" class="plain series-num" data-field="number" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12" placeholder="#"
                value="${esc(st.number)}" oninput="setStoryField(${i}, 'number', this.value)" aria-label="Number of story ${i + 1} in its series">
       </div>
       <div class="story-flags">
