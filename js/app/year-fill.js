@@ -10,7 +10,8 @@
 // exact title by the same author answers, and all such answers agree within
 // YEAR_FILL_SPREAD years (Open Library often holds one book as several
 // works); otherwise the book is listed for review, with the years found as
-// buttons, rather than given a year that might be wrong.
+// buttons, rather than given a year that might be wrong. Every listed book,
+// filled ones included, has a year field to type or correct the year in place.
 //
 // Gentle on Open Library: one request at a time, at most one a second (its
 // stated anonymous limit), and a 429, 5xx or network failure waits and
@@ -38,7 +39,11 @@ const YEAR_FILL_GROUPS = {
   notfound:  { label: 'Not found on Open Library' },
   noinfo:    { label: 'No ISBN or author to match on' },
   error:     { label: "Open Library didn't answer — a later run tries again" },
+  filled:    { label: 'Filled from Open Library' },
 };
+// The report's groups, by the answer each holds ("filled": years written by a
+// run or picked here, listed so a wrong one can be corrected).
+const yearFillGroupOf = r => (r === 'found' || r === 'picked' ? 'filled' : r);
 
 // The run's record, kept across reloads:
 //   { status: 'running'|'stopped'|'done', results: { id: { r, y?, opts? } },
@@ -207,6 +212,26 @@ function pickYearFill(id, y) {
   paintYearFill();
 }
 
+// A year typed on a report row: an ordinary edit of that book (it counts for
+// "Recently updated"), and blank clears it. The row is not repainted, so typing
+// and tabbing down the list keeps its place; the field only shows it saved.
+const YEAR_FILL_TYPED = /^\d{1,4}$/;
+function typeYearFill(input) {
+  const id = input.closest('li')?.dataset.id;
+  const b = books.find(x => String(x.id) === String(id));
+  const y = input.value.trim();
+  if (!b) return;
+  input.classList.remove('yf-saved');
+  const bad = !!y && !YEAR_FILL_TYPED.test(y);
+  input.classList.toggle('yf-bad', bad);
+  input.setAttribute('aria-invalid', bad ? 'true' : 'false');
+  if (bad || y === String(b.year == null ? '' : b.year).trim()) return;
+  b.year = y;
+  save();
+  if (typeof renderPage === 'function') renderPage();
+  input.classList.add('yf-saved');
+}
+
 // ── Sheet ─────────────────────────────────────────────────────────────
 function yearFillCounts(state) {
   const c = { found: 0, edition: 0, ambiguous: 0, notfound: 0, noinfo: 0, error: 0, picked: 0 };
@@ -247,17 +272,21 @@ function paintYearFill() {
     const c = yearFillCounts(report);
     const byId = new Map(books.map(b => [String(b.id), b]));
     const lists = Object.entries(YEAR_FILL_GROUPS).map(([r, g]) => {
-      const items = Object.entries(report.results).filter(([id, res]) => res.r === r && byId.has(id))
+      const items = Object.entries(report.results).filter(([id, res]) => yearFillGroupOf(res.r) === r && byId.has(id))
         .filter(([id, res]) => r !== 'ambiguous' || yearBlank(byId.get(id)));
       if (!items.length) return '';
       const li = items.slice(0, 200).map(([id, res]) => {
         const b = byId.get(id);
+        const title = b.title || 'Untitled';
         const who = b.author ? ` <span class="muted">— ${esc(b.author)}</span>` : '';
-        const extra = r === 'edition' ? ` <span class="muted">(${esc(res.y)})</span>`
-          : r === 'ambiguous' ? ` ${res.opts.map(y => `<button type="button" class="btn btn-sm" onclick="pickYearFill('${esc(String(id))}', '${esc(y)}')">${esc(y)}</button>`).join(' ')}` : '';
-        return `<li data-id="${esc(String(id))}">${esc(b.title || 'Untitled')}${who}${extra}</li>`;
+        const year = String(b.year == null ? '' : b.year);
+        // Every row's year can be typed or corrected in place.
+        const field = `<input type="text" class="plain yf-year" inputmode="numeric" maxlength="4" autocomplete="off"
+          placeholder="Year" value="${esc(year)}" aria-label="First published: ${esc(title)}" onchange="typeYearFill(this)">`;
+        const picks = r === 'ambiguous' ? ` ${res.opts.map(y => `<button type="button" class="btn btn-sm" onclick="pickYearFill('${esc(String(id))}', '${esc(y)}')">${esc(y)}</button>`).join(' ')}` : '';
+        return `<li data-id="${esc(String(id))}"><span class="yf-name">${esc(title)}${who}</span>${field}${picks}</li>`;
       }).join('');
-      return `<details class="resolve-list" data-group="${r}"${r === 'ambiguous' ? ' open' : ''}><summary>${esc(g.label)} (${items.length.toLocaleString()})</summary>
+      return `<details class="resolve-list yf-list" data-group="${r}"${r === 'ambiguous' ? ' open' : ''}><summary>${esc(g.label)} (${items.length.toLocaleString()})</summary>
         <ul>${li}${items.length > 200 ? `<li class="muted">…and ${(items.length - 200).toLocaleString()} more</li>` : ''}</ul></details>`;
     }).join('');
     const filled = report.applied || 0;

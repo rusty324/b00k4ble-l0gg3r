@@ -364,6 +364,13 @@ label:has(> input[type="checkbox"]:focus):not(:hover) { outline: 2px solid var(-
 .resolve-list { margin: 0.35rem 0; font-size: 13px; }
 .resolve-list summary { cursor: pointer; color: var(--amber-600); }
 .resolve-list ul { margin: 0.4rem 0 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; }
+/* Year-fill report rows: name, then a year field (and any years to pick). */
+.yf-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; padding: 0.15rem 0; }
+.yf-list .yf-name { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.yf-list ul { max-height: 18rem; padding-left: 0.2rem; list-style: none; }
+.yf-list input.yf-year { width: 4.75rem; flex: 0 0 auto; min-height: 0; padding: 0.2rem 0.4rem; font-size: 14px; }
+.yf-list input.yf-year.yf-bad { border-color: var(--coral-600); }
+.yf-list input.yf-year.yf-saved { border-color: var(--teal-600); }
 .resolve-options { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.75rem 0; }
 .resolve-option { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; cursor: pointer; }
 .resolve-option:has(input:checked) { border-color: var(--amber-200); background: var(--amber-50); }
