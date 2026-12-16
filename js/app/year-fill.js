@@ -43,8 +43,9 @@ const YEAR_FILL_GROUPS = {
 };
 // The report's groups, by the answer each holds ("filled": years written by a
 // run, listed so a wrong one can be corrected). A book given its year here —
-// typed or picked — is settled: it leaves the report the next time the report
-// is drawn (reopened, Continue, a run's end), and from its counts.
+// typed or picked — or anywhere else is settled (yearFillSettled): it leaves
+// the report the next time the report is drawn (reopened, Continue, a run's
+// end), and from its counts.
 const yearFillGroupOf = r => (r === 'found' || r === 'picked' ? 'filled' : r);
 
 // The run's record, kept across reloads:
@@ -237,8 +238,17 @@ function typeYearFill(input) {
   if (state && state.results[id]) { state.results[id].typed = true; writeYearFill(state); }
 }
 
-// A book given its year in the report, which still has one.
-function yearFillSettled(res, b) { return !!(res && res.typed && b && !yearBlank(b)); }
+// A book whose year is settled, so the report no longer lists or counts it:
+// one that has a year and was given it by hand — in the report (typed or
+// picked) or anywhere else, such as the edit form. A book the run filled stays
+// listed (to check) while it still holds the run's year; one with no answer
+// (not found, skipped, unanswered, ambiguous) is settled by having any year.
+function yearFillSettled(res, b) {
+  if (!res || !b || yearBlank(b)) return false;
+  if (res.typed) return true;
+  if (res.r === 'found' || res.r === 'edition') return String(b.year).trim() !== String(res.y);
+  return true;
+}
 
 // ── Sheet ─────────────────────────────────────────────────────────────
 function yearFillCounts(state) {

@@ -159,8 +159,8 @@ const runToEnd = page => page.waitForFunction(() => !(_yearFill && _yearFill.run
     // Every listed book has a year field: type a missing year, or correct one.
     const row = n => `#yearFillBody li[data-id="${1700000000000 + n}"] .yf-year`;
     const filledIds = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody [data-group="filled"] li')].map(li => +li.dataset.id - 1700000000000));
-    check('years filled from Open Library are listed, to correct (a picked one is settled)', J(filledIds.sort((a, b) => a - b)) === J([2, 4, 8, 9, 10]), J(filledIds));
-    check('…each field showing the book\'s year', await page.inputValue(row(10)) === '1951' && await page.inputValue(row(9)) === '1872' && await page.inputValue(row(6)) === '');
+    check('years filled from Open Library are listed, to correct (one picked, or typed during the run, is settled)', J(filledIds.sort((a, b) => a - b)) === J([2, 4, 8, 10]), J(filledIds));
+    check('…each field showing the book\'s year', await page.inputValue(row(10)) === '1951' && await page.inputValue(row(6)) === '');
     await stubPush(page);
     await page.locator('#yearFillBody [data-group="notfound"]').evaluate(d => { d.open = true; });
     await page.fill(row(6), '1970'); await page.press(row(6), 'Tab');
@@ -184,9 +184,23 @@ const runToEnd = page => page.waitForFunction(() => !(_yearFill && _yearFill.run
     await page.evaluate(() => openYearFill());
     const listed = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody li[data-id]')].map(li => +li.dataset.id - 1700000000000).sort((a, b) => a - b));
     check('after Close, books given a year in the report are gone from it', !listed.includes(6) && !listed.includes(10) && !listed.includes(5), J(listed));
-    check('…and the rest stay, a rejected entry included', J(listed) === J([2, 3, 4, 7, 8, 9]), J(listed));
+    check('…and the rest stay, a rejected entry included', J(listed) === J([2, 3, 4, 7, 8]), J(listed));
     const sum2 = (await page.textContent('#yearFillSummary')).replace(/\s+/g, ' ');
     check('…and leave the counts', !/not found/.test(sum2) && !/to pick/.test(sum2) && /1 skipped/.test(sum2), sum2);
+    // A year given anywhere else (the edit form, an older version of this
+    // report that kept no mark) settles a book too; a filled one stays listed
+    // until its year differs from the one the run wrote.
+    await page.evaluate(() => {
+      const st = readYearFill(); delete st.results[1700000000010].typed; writeYearFill(st);   // as an older version left it
+      books.find(x => x.id === 1700000000007).year = '2001';
+      books.find(x => x.id === 1700000000003).year = '2004';
+      save(); paintYearFill();
+    });
+    const listed2 = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody li[data-id]')].map(li => +li.dataset.id - 1700000000000).sort((a, b) => a - b));
+    check('a year given outside the report settles a book too (not found, skipped, edition changed)', J(listed2) === J([2, 4, 8]), J(listed2));
+    const sum3 = (await page.textContent('#yearFillSummary')).replace(/\s+/g, ' ');
+    check('…and it leaves the counts', !/skipped/.test(sum3), sum3);
+
     // A settled book whose year is later cleared is listed again.
     await page.evaluate(() => { books.find(x => x.id === 1700000000006).year = ''; save(); paintYearFill(); });
     check('…unless its year is cleared again', await page.locator(row(6)).count() === 1);
