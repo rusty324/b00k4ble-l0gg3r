@@ -156,6 +156,28 @@ const runToEnd = page => page.waitForFunction(() => !(_yearFill && _yearFill.run
     check('picking a year writes it', (await years(page))[5] === '1815');
     check('…and it leaves the list', await page.locator('#yearFillBody [data-group="ambiguous"]').count() === 0);
 
+    // Every listed book has a year field: type a missing year, or correct one.
+    const row = n => `#yearFillBody li[data-id="${1700000000000 + n}"] .yf-year`;
+    const filledIds = await page.evaluate(() => [...document.querySelectorAll('#yearFillBody [data-group="filled"] li')].map(li => +li.dataset.id - 1700000000000));
+    check('years filled from Open Library are listed, to correct', J(filledIds.sort((a, b) => a - b)) === J([2, 4, 5, 8, 9, 10]), J(filledIds));
+    check('…each field showing the book\'s year', await page.inputValue(row(10)) === '1951' && await page.inputValue(row(9)) === '1872' && await page.inputValue(row(6)) === '');
+    await stubPush(page);
+    await page.locator('#yearFillBody [data-group="notfound"]').evaluate(d => { d.open = true; });
+    await page.fill(row(6), '1970'); await page.press(row(6), 'Tab');
+    check('a year typed for a book not found is saved', (await years(page))[6] === '1970');
+    check('…as an ordinary edit: pushed, and counted for "Recently updated"',
+      (await page.evaluate(() => window.__pushes.length)) === 1 && await page.evaluate(() => { const b = books.find(x => x.id === 1700000000006); return updatedAtOf('books')(b) > b.id; }));
+    check('…and the row stays, marked saved', await page.locator(row(6)).evaluate(e => e.classList.contains('yf-saved')));
+    await page.locator('#yearFillBody [data-group="filled"]').evaluate(d => { d.open = true; });
+    await page.fill(row(10), '1950'); await page.press(row(10), 'Tab');
+    check('a filled year can be corrected', (await years(page))[10] === '1950');
+    await page.locator('#yearFillBody [data-group="noinfo"]').evaluate(d => { d.open = true; });
+    await page.fill(row(7), 'abc'); await page.press(row(7), 'Tab');
+    check('a field that is not a year is flagged and not saved',
+      (await years(page))[7] === '' && await page.locator(row(7)).getAttribute('aria-invalid') === 'true', await page.inputValue(row(7)));
+    await page.fill(row(6), ''); await page.press(row(6), 'Tab');
+    check('clearing a field clears the year', (await years(page))[6] === '');
+
     // Undo takes the bulk fill back (the pick was its own save, after it).
     const undoLabel = await page.evaluate(() => _undo.map(u => u.label));
     check('the fill can be undone', undoLabel.some(l => /fill 5 first-published years/.test(l)), J(undoLabel));
