@@ -127,7 +127,7 @@ function seriesPanel(b) {
   const subName = splitSeries(b.subseries).name;
   const top = seriesKey(levels[0].name);
   const numOf = subName ? (x => splitSeries(x.subseries).number) : (x => splitSeries(x.series).number);
-  const first = x => { const n = seriesNumbers(numOf(x)); return n.length ? Math.min(...n) : Infinity; };
+  const first = subName ? firstSubNumber : firstNumber;
   const sibs = books.filter(x => seriesKey(splitSeries(x.series).name) === top &&
     (!subName || seriesKey(splitSeries(x.subseries).name) === seriesKey(subName)))
     .sort((a, c) => first(a) - first(c) || titleSortKey(a.title).localeCompare(titleSortKey(c.title)));
