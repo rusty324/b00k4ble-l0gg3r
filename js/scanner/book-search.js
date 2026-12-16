@@ -399,11 +399,11 @@ function olPick(i) {
   } else if (r.source !== 'audible' && (r.isbn || r.asin)) fillBookCopy({ isbn: r.isbn, asin: r.asin });
 
   if (r.source === 'audible') {
-    // An Audible result is an audiobook by definition, and its ASIN is
-    // enough to build the ownership link — both land in visible fields the
-    // user can undo before saving, rather than being applied at save time.
+    // An Audible result is an audiobook by definition: its ASIN, ISBN and
+    // narrator land on an audiobook copy, in visible fields the user can undo
+    // before saving. No Audible link: finding a book there is no sign of
+    // owning it there.
     fillBookCopy({ format: 'audio', asin: r.asin, isbn: r.isbn, narrator: r.narrator });
-    if (r.asin) addOwnershipLink(`https://www.audible.com/pd/${r.asin}`);
   }
 
   closeOlAC();
