@@ -939,6 +939,11 @@ function withDupMemo(fn) {
 const bookIsbns = b => dupMemoized('isbn', b, () => new Set([...(b.copies || []).map(c => cleanIsbn(c.isbn)), cleanIsbn(b.isbn)].filter(Boolean)));
 const bookAsins = b => dupMemoized('asin', b, () => new Set([...(b.copies || []).map(c => cleanAsin(c.asin)), cleanAsin(b.asin)].filter(Boolean)));
 
+// The arranged reading orders a book can hold a place in, one field each so
+// two devices arranging different orders never overwrite each other (per-field
+// sync stamps). Publication order is worked out, never stored.
+const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder'];
+
 function normalizeBook(b) {
   const author = Array.isArray(b.author)
     ? b.author.join(', ')
@@ -967,6 +972,8 @@ function normalizeBook(b) {
   // Optional, and only ever added: a title that already carries its subtitle
   // ("Dune: Deluxe Edition") is left as it is.
   const subtitle = b.subtitle != null ? String(b.subtitle).trim() : '';
+  // When it was first published (a year, as typed): the series' publication order.
+  const year = b.year != null ? String(b.year).trim() : '';
   const series = seriesText(b.series);
   const subseries = series ? seriesText(b.subseries) : '';
   const subsubseries = subseries ? seriesText(b.subsubseries) : '';
@@ -989,7 +996,7 @@ function normalizeBook(b) {
   const rating = Number.isFinite(+b.rating) ? Math.max(0, Math.min(5, Math.round(+b.rating))) : 0;
 
   const book = dropEmpty(applyLinks({
-    ...b, id: normalizeId(b.id), title, subtitle, series, subseries, subsubseries, author, finished, status, genre, rating, _searchStr,
+    ...b, id: normalizeId(b.id), title, subtitle, year, series, subseries, subsubseries, author, finished, status, genre, rating, _searchStr,
   }, b.links));
   // Copies are the record — kept even when empty, since a book with no
   // `copies` at all reads as one from before them (and becomes Physical).
@@ -1002,6 +1009,12 @@ function normalizeBook(b) {
   // series, or one a story of it that is a whole book sits in.
   const ignoredGaps = series || stories.some(st => st.book && st.series) ? normalizeIgnoredGaps(b.ignoredGaps) : [];
   if (ignoredGaps.length) book.ignoredGaps = ignoredGaps; else delete book.ignoredGaps;
+  // A book's place in its series' arranged reading orders (js/app/reading-orders.js):
+  // only while it is in a series, only a positive number.
+  for (const k of READING_ORDER_FIELDS) {
+    const n = Number(b[k]);
+    if (series && b[k] != null && b[k] !== '' && Number.isFinite(n) && n > 0) book[k] = n; else delete book[k];
+  }
   return book;
 }
 

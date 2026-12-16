@@ -628,3 +628,4 @@ img.vol-row-tile { object-fit: cover; }
 .gh-log-shrank { color: var(--coral-600); }
 .gh-version .btn { margin-left: 6px; }
 .gh-restore-preview p { margin: 4px 0; }
+.order-actions { flex-wrap: wrap; }

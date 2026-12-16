@@ -227,6 +227,12 @@
     </div>
 
     <div class="form-group">
+      <label for="f-year">First published <span class="opt">(optional)</span></label>
+      <input type="text" class="plain" id="f-year" placeholder="e.g. 2006" inputmode="numeric" autocomplete="off" style="max-width:8rem">
+      <div class="hint">The year it first came out: puts its series in publication order.</div>
+    </div>
+
+    <div class="form-group">
       <label>Genre <span style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text-light)">(optional)</span></label>
       <div style="position:relative">
         <input type="text" class="plain" id="f-genre" placeholder="Type a genre, press Enter…" autocomplete="off"
@@ -997,6 +1003,10 @@
 <div class="modal-backdrop" id="seriesEdModal" onclick="handleSeriesEdBackdrop(event)" role="dialog" aria-modal="true" aria-labelledby="seriesEdTitle">
   <div class="modal detail-modal" id="seriesEdBody"></div>
 </div>
+<!-- Arranging a series' chronological or custom reading order (js/app/reading-orders.js) -->
+<div class="modal-backdrop" id="orderModal" onclick="handleOrderBackdrop(event)" role="dialog" aria-modal="true" aria-labelledby="orderTitle">
+  <div class="modal detail-modal" id="orderBody"></div>
+</div>
 <div class="modal-backdrop" id="bulkModal" onclick="handleBulkBackdrop(event)" role="dialog" aria-modal="true">
   <div class="modal detail-modal" id="bulkBody"></div>
 </div>
@@ -1063,6 +1073,7 @@
 <script src="js/app/link-pills.js"></script>
 <script src="js/app/form-tabs.js"></script>
 <script src="js/app/series-view.js"></script>
+<script src="js/app/reading-orders.js"></script>
 <script src="js/app/set-view.js"></script>
 <script src="js/app/cover-files.js"></script>
 <script src="js/app/cover-download.js"></script>
