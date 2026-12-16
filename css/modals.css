@@ -491,7 +491,7 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 #coll-titles { width: 100%; min-height: 110px; resize: vertical; }
 
 /* A set's sheet (js/app/set-view.js) */
-.set-list .vol-row-tile { object-fit: cover; }
+img.vol-row-tile { object-fit: cover; }
 .set-tile { font-size: 20px; background: var(--surface-2, transparent); }
 .set-all-btn { width: 100%; margin-top: 10px; min-height: 44px; }
 .set-link { background: none; border: 0; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }
