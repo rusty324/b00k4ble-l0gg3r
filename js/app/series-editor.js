@@ -291,6 +291,7 @@ function saveSeriesEditor() {
   closeSeriesEditor();
   if (changed) SERIES_SAVE[kind]();
   renderPage();
+  if (typeof refreshSeriesSheet === 'function') refreshSeriesSheet();
   if (typeof bulkActive === 'function' && bulkActive()) paintBulk();
   flashBanner(!changed ? 'Nothing changed.'
     : kept ? `Saved ${name}: ${kept} ${seriesNoun(kind, kept)}${out ? `, ${out} taken out` : ''}.`

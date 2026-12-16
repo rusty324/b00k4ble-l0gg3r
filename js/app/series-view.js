@@ -469,6 +469,20 @@ function sheetSubHtml(g, rowHtml) {
     </section>`;
 }
 
+// Draw the open sheet again after its books changed (a bulk action taken
+// while it is open), keeping its scroll, the focus to return to, and the
+// selection marks. A series left with no books closes it.
+function refreshSeriesSheet() {
+  if (_sheetKey === null || !document.getElementById('seriesModal')?.classList.contains('open')) return;
+  if (!seriesEntryByKey(_sheetKey)) { closeSeriesSheet(); return; }
+  // Opening again would take the focus to return to from inside the sheet.
+  const back = _sheetReturn, top = document.getElementById('seriesBody').scrollTop;
+  openSeriesSheet(_sheetKey);
+  _sheetReturn = back;
+  document.getElementById('seriesBody').scrollTop = top;
+  if (typeof bulkActive === 'function' && bulkActive()) paintBulk();
+}
+
 function closeSeriesSheet() {
   const m = document.getElementById('seriesModal');
   if (!m || !m.classList.contains('open')) return;

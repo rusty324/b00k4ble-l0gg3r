@@ -415,11 +415,18 @@ input[type="checkbox"].dup-check { position: static; clip: auto; clip-path: none
 .bulk-mode .scroll-top-btn { bottom: 5.5rem; }
 /* Already selecting: a second Select would only clear the selection. */
 .bulk-mode .select-btn { display: none; }
-.bulk-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 150; display: flex; flex-wrap: wrap;
+/* Above the series, set and what-to-read-next sheets (190), so a selection
+   made inside one can be acted on; below every other modal (200), such as
+   the genre sheet the bar itself opens. */
+.bulk-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 195; display: flex; flex-wrap: wrap;
             align-items: center; justify-content: space-between; gap: 0.5rem 1rem;
             padding: 0.75rem max(1rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
             background: var(--surface); border-top: 1px solid var(--border-mid); box-shadow: 0 -2px 8px rgba(0,0,0,0.08); }
 .bulk-bar[hidden], .bulk-bar [hidden] { display: none; }
+/* Those sheets' last rows scroll clear of the bar (its height is kept in
+   --bulk-bar-h by bulk-edit.js; it wraps to several rows on a phone). */
+.bulk-mode #seriesModal .modal, .bulk-mode #setModal .modal, .bulk-mode #nextModal .modal {
+  padding-bottom: calc(var(--bulk-bar-h, 6rem) + 1rem); }
 .bulk-bar-info, .bulk-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 #bulkCount { font-size: 14px; font-weight: 600; color: var(--amber-900); }
 .bulk-bar .sort-select { width: auto; }
