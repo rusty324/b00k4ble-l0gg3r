@@ -146,12 +146,7 @@ function orderListHtml(key) {
 // Repaint whichever view shows the series: the list, and the phone sheet.
 function repaintSeriesOrder(key) {
   render();
-  if (_sheetKey !== key) return;
-  // Opening again would take the focus to return to from inside the sheet.
-  const back = _sheetReturn, top = document.getElementById('seriesBody').scrollTop;
-  openSeriesSheet(key);
-  _sheetReturn = back;
-  document.getElementById('seriesBody').scrollTop = top;
+  if (_sheetKey === key) refreshSeriesSheet();
 }
 
 // ─── arranging ────────────────────────────────────────────────────────

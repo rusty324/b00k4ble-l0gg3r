@@ -83,6 +83,17 @@ function paintBulk() {
     shown.length && shown.every(id => ids.has(id)) ? 'Select none' : `Select all ${shown.length}`;
 }
 
+// The bar's height, for the sheets under it to leave room (css/modals.css).
+if (typeof ResizeObserver === 'function') {
+  const bar = document.getElementById('bulkBar');
+  if (bar) new ResizeObserver(() => {
+    document.body.style.setProperty('--bulk-bar-h', `${bar.offsetHeight}px`);
+  }).observe(bar);
+}
+
+// The phone Series sheet can be open while selecting: show the change there.
+const refreshOpenSheet = () => { if (typeof refreshSeriesSheet === 'function') refreshSeriesSheet(); };
+
 // Applies fn to every selected record (by replacing it with its normalized
 // result), saves once, re-renders, and says what happened.
 function bulkApply(fn, message) {
@@ -97,6 +108,7 @@ function bulkApply(fn, message) {
   }
   BULK_SAVE[kind]();
   renderPage();
+  refreshOpenSheet();
   flashBanner(message(n));
 }
 
@@ -128,6 +140,7 @@ function bulkDelete() {
   BULK_SAVE[kind]();
   ids.clear();
   renderPage();
+  refreshOpenSheet();
   flashBanner(`Deleted ${n} ${bulkNoun(kind, n)}.`, true);
   paintBulk();
 }
@@ -237,6 +250,7 @@ function bulkMerge() {
     closeDuplicates();
     if (!merged || !_bulk) return;
     _bulk.ids = new Set([merged.id]);
+    refreshOpenSheet();
     paintBulk();
     flashBanner(`Merged ${ids.length} ${bulkNoun(kind, ids.length)} into “${merged.title}”.`, true);
   } });
