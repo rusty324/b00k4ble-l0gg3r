@@ -267,7 +267,11 @@ function updatedAtOf(collection) {
     let t = idAsTime(r.id) || 0;
     const ts = st[r.id];
     // Arranging a series' reading order moves every book in it: not an edit of each.
-    if (ts) for (const [f, v] of Object.entries(ts)) if (Number.isFinite(v) && v > t && !READING_ORDER_FIELDS.includes(f)) t = v;
+    // Nor is a bulk fill (saveQuietly): its fields carry a matching "~field" stamp.
+    if (ts) for (const [f, v] of Object.entries(ts)) {
+      if (!Number.isFinite(v) || v <= t || READING_ORDER_FIELDS.includes(f) || f[0] === QUIET_MARK || ts[QUIET_MARK + f] === v) continue;
+      t = v;
+    }
     const back = rs[r.id];
     if (Number.isFinite(back) && back > t) t = back;
     return t;
@@ -495,6 +499,28 @@ function saveLocal(stamp) {
   const sers = stamp === true ? stampChanges('books') : null;
   storeLocal('myLibrary', JSON.stringify(books, stripSearchStr));
   markSynced('books', sers);
+}
+
+// A bulk fill the user asked for but did not type, one record at a time (the
+// first-published year tool, year-fill.js): saved, stamped and pushed like any
+// edit — one save, one push — but kept out of "Recently updated". Each field it
+// set gets a twin stamp "~field" of the same time, which travels with `_ts` to
+// other devices (store.js keeps every stamp key, merging by the later), so they
+// read it the same way. A later edit of the field stamps it anew, and then it
+// counts again.
+const QUIET_MARK = '~';
+function saveQuietly(ids, field) {
+  saveLocal(true);
+  const st = readStamps(), map = st.books || {};
+  let marked = false;
+  for (const id of ids) {
+    const rec = map[id];
+    if (rec && Number.isFinite(rec[field])) { rec[QUIET_MARK + field] = rec[field]; marked = true; }
+  }
+  if (marked) writeStamps(st);
+  noteDeletions('books');
+  touchTab('books');
+  syncPush('books');
 }
 
 function save() {
