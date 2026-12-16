@@ -51,8 +51,9 @@ const GAMES = [
   check('three books become one, titled as chosen', left.length === 1 && left[0].title === 'Ancillary Justice', J(left.map(b => b.title)));
   check('…holding every copy', J(left[0].copies.map(c => c.format).sort()) === J(['audio', 'ebook', 'physical']), J(left[0].copies));
   check('…with the best rating', left[0].rating === 5);
-  check('the dialog closes; the merged book stays selected, still in select mode', await page.locator('#dupesModal.open').count() === 0 &&
-    await page.evaluate(id => bulkActive() && document.getElementById('bulkCount').textContent.startsWith('1 '), left[0].id));
+  check('the dialog closes; nothing stays selected, still in select mode', await page.locator('#dupesModal.open').count() === 0 &&
+    await page.evaluate(() => bulkActive() && _bulk.ids.size === 0 && document.getElementById('bulkCount').textContent.startsWith('0 ') &&
+      !document.querySelector('[data-detail].selected')));
   check('a banner says what happened', /Merged 3 books/.test(await page.locator('body').innerText()));
   await page.evaluate(() => endBulk());
 

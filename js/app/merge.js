@@ -23,6 +23,22 @@ const copyKey = (kind, c) => kind === 'books'
   ? [c.format, c.isbn || '', c.asin || '', c.edition || '', c.set || ''].map(textKey).join('|')
   : [c.format, kind === 'games' ? c.platform : '', c.store || '', c.edition || '', c.set || ''].map(textKey).join('|');
 
+// Two e-book (or two audiobook) copies that carry the same ISBN or ASIN, and
+// no different one, are the same edition however their other fields read:
+// they become one copy. A print copy is never folded this way — two print
+// copies of one ISBN can both be on the shelf.
+const DIGITAL_FORMATS = new Set(['ebook', 'audio']);
+function sameDigitalCopy(a, b) {
+  if (a.format !== b.format || !DIGITAL_FORMATS.has(a.format)) return false;
+  const ia = cleanIsbn(a.isbn), ib = cleanIsbn(b.isbn), sa = cleanAsin(a.asin), sb = cleanAsin(b.asin);
+  if ((ia && ib && ia !== ib) || (sa && sb && sa !== sb)) return false;
+  return (!!ia && ia === ib) || (!!sa && sa === sb);
+}
+// The kept copy takes the other's fields where it has none.
+function fillCopyBlanks(into, from) {
+  for (const [k, v] of Object.entries(from)) if (k !== 'id' && v != null && v !== '' && (into[k] == null || into[k] === '')) into[k] = v;
+}
+
 // Editions that read like a set ("… Collection"): offered to the user as a set.
 const SET_WORD_RE = new RegExp(`\\b(?:${SET_WORDS.map(w => w.replace(/ /g, '\\s+')).join('|')})\\b`, 'i');
 function setLikeEditions(recs) {
@@ -50,6 +66,8 @@ function mergeRecords(kind, target, sources, opts = {}) {
       if (c.edition && asSets.has(textKey(c.edition))) { c.set = c.set || c.edition; delete c.edition; }
       const k = copyKey(kind, c);
       if (keys.has(k)) { remap.set(`${r.id}:${c0.id}`, copies.find(x => copyKey(kind, x) === k).id); continue; }
+      const same = kind === 'books' && copies.find(x => sameDigitalCopy(x, c));
+      if (same) { fillCopyBlanks(same, c); remap.set(`${r.id}:${c0.id}`, same.id); continue; }
       keys.add(k);
       const id = !c.id || ids.has(c.id) ? newCopyId() : c.id;
       ids.add(id); remap.set(`${r.id}:${c0.id}`, id);

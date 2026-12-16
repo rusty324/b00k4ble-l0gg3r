@@ -242,14 +242,15 @@ function bulkSetStore(field) {
 
 // ── Merge: the selection becomes one title holding every copy — the same
 // dialog as Find duplicates → Merge, which says what is kept and lets the
-// title (and author) be chosen. Afterwards the merged title stays selected.
+// title (and author) be chosen. Afterwards nothing is selected.
 function bulkMerge() {
   if (!_bulk || _bulk.ids.size < 2) return;
   const kind = _bulk.kind, ids = [..._bulk.ids];
   openMergeDialog(kind, ids, { done: merged => {
     closeDuplicates();
     if (!merged || !_bulk) return;
-    _bulk.ids = new Set([merged.id]);
+    // Nothing stays selected: the next action is rarely meant for the merged title.
+    _bulk.ids = new Set();
     refreshOpenSheet();
     paintBulk();
     flashBanner(`Merged ${ids.length} ${bulkNoun(kind, ids.length)} into “${merged.title}”.`, true);
