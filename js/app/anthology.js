@@ -175,7 +175,8 @@ function storiesLine(b) {
 function anthologiesOfBook(b) {
   const sp = splitSeries(b.series);
   if (!sp.name) return '';
-  const hits = storiesOfSeries(seriesKey(sp.name)).filter(h => h.book.id !== b.id);
+  const sub = seriesKey(splitSeries(b.subseries).name);
+  const hits = storiesOfSeries(seriesKey(sp.name)).filter(h => h.book.id !== b.id && (!h.sub || h.sub === sub));
   return hits.map(h => `<button type="button" class="set-link" data-detail="books:${h.book.id}">${esc(h.story.title)}${h.number ? ` (#${esc(h.number)})` : ''}</button>
     <span class="muted">in ${esc(h.book.title)}</span>`).join('<br>');
 }

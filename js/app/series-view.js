@@ -26,8 +26,19 @@ function seriesStatusByKey() {
   return _seriesStatusCache.byKey;
 }
 
-const firstNumber = b => { const n = seriesNumbers(splitSeries(b.series).number); return n.length ? Math.min(...n) : Infinity; };
-const isWholeOwned = b => seriesNumbers(splitSeries(b.series).number).some(n => Number.isInteger(n) && n >= 1);
+// An omnibus filed in a series (or sub-series) with no number of its own
+// sits at the numbers of its whole-book stories there: "#16–20".
+const topKeyOf = b => seriesKey(splitSeries(b.series).name);
+const subKeyOf = b => seriesKey(splitSeries(b.subseries).name);
+const heldTop = b => b.stories ? wholeStoryNumbers(b, topKeyOf(b)) : [];
+const heldSub = b => b.stories && subKeyOf(b) ? wholeStoryNumbers(b, topKeyOf(b), subKeyOf(b)) : [];
+const isVolume = n => Number.isInteger(n) && n >= 1;
+const ownOrHeld = (own, held) => own.length ? own : held;
+const topNumbers = b => ownOrHeld(seriesNumbers(splitSeries(b.series).number), heldTop(b));
+const firstNumber = b => { const n = topNumbers(b); return n.length ? Math.min(...n) : Infinity; };
+const isWholeOwned = b => topNumbers(b).some(isVolume);
+// A member whose volumes are all its stories: the sheet lists those stories, not it.
+const onlyHeld = (b, sub) => !(sub ? subNumbers(b) : seriesNumbers(splitSeries(b.series).number)).length && (sub ? heldSub(b) : heldTop(b)).length > 0;
 
 // ─── grouping ─────────────────────────────────────────────────────────
 // Every book of the library by its series key, built once per library change.
@@ -96,8 +107,8 @@ function seriesEntries(filtered, sort) {
 // on the sub-series' own numbers. Books without a sub-series fall in a last,
 // unnamed section. -> null when no book in the series has a sub-series.
 const subNumbers = b => seriesNumbers(splitSeries(b.subseries).number);
-const firstSubNumber = b => { const n = subNumbers(b); return n.length ? Math.min(...n) : Infinity; };
-const isWholeSub = b => subNumbers(b).some(n => Number.isInteger(n) && n >= 1);
+const firstSubNumber = b => { const n = ownOrHeld(subNumbers(b), heldSub(b)); return n.length ? Math.min(...n) : Infinity; };
+const isWholeSub = b => ownOrHeld(subNumbers(b), heldSub(b)).some(isVolume);
 
 function subSections(e) {
   if (!e.members.some(b => splitSeries(b.subseries).name)) return null;
@@ -113,11 +124,16 @@ function subSections(e) {
   const inLibrary = new Map();                   // every book of the series, for the gaps
   e.all.forEach(b => { const k = seriesKey(splitSeries(b.subseries).name); if (k) (inLibrary.get(k) || inLibrary.set(k, []).get(k)).push(b); });
   const subs = [...groups.values()];
+  // Whole books inside an omnibus that name a sub-series ("The Horus Heresy
+  // #17"): owned volumes of it, wherever the omnibus itself is filed.
+  const held = storiesOfSeries(e.key).filter(h => h.story.book && h.sub);
   for (const g of subs) {
+    g.hits = g.key ? held.filter(h => h.sub === g.key) : [];
     g.members.sort((a, b) => firstSubNumber(a) - firstSubNumber(b) || firstNumber(a) - firstNumber(b) || titleSortKey(a.title).localeCompare(titleSortKey(b.title)));
     const all = g.key ? inLibrary.get(g.key) || g.members : g.members;
     const have = new Set(), ignored = new Set();
     all.forEach(b => { subNumbers(b).filter(n => Number.isInteger(n) && n >= 1 && n <= 500).forEach(n => have.add(n)); (b.ignoredGaps || []).forEach(n => ignored.add(n)); });
+    g.hits.forEach(h => seriesNumbers(h.number).filter(n => Number.isInteger(n) && n >= 1 && n <= 500).forEach(n => have.add(n)));
     g.have = have;
     g.max = have.size ? Math.max(...have) : 0;
     g.missing = []; g.ignored = [];
@@ -228,7 +244,8 @@ function dupIds(members, numOf) {
 }
 
 function volumeChip(b, inSub, dupes, current) {
-  const raw = inSub ? splitSeries(b.subseries).number : splitSeries(b.series).number;
+  const own = inSub ? splitSeries(b.subseries).number : splitSeries(b.series).number;
+  const raw = own || compressRanges(inSub ? heldSub(b) : heldTop(b));
   const whole = inSub ? isWholeSub(b) : isWholeOwned(b);
   const fix = dupes && dupes.has(b.id);
   const cls = ['vol-chip', 'vol-' + (b.status === 'not-interested' ? 'skip' : b.status || 'want'), whole || !raw ? '' : 'vol-other', fix ? 'vol-fix' : '', current ? 'is-current' : ''].filter(Boolean).join(' ');
@@ -393,7 +410,7 @@ function openSeriesSheet(key, redraw = false) {
   const ignored = new Set(e.ignored);
   // Numbers held by a whole book inside an omnibus or box set.
   const inSet = new Map();
-  storiesOfSeries(e.key).filter(h => h.story.book).forEach(h =>
+  storiesOfSeries(e.key).filter(h => h.story.book && !h.sub).forEach(h =>
     seriesNumbers(h.number).forEach(n => { if (!inSet.has(n)) inSet.set(n, h); }));
   // Every number from #1 to the highest owned, plus whatever else the series
   // holds (#0, #3.5, unnumbered), in order.
@@ -405,7 +422,7 @@ function openSeriesSheet(key, redraw = false) {
     else if (inSet.has(n)) rows.push({ at: n, hit: inSet.get(n) });
     else rows.push({ at: n, gap: n, ignored: ignored.has(n) });
   }
-  e.members.filter(b => !seen.has(b.id)).forEach(b => rows.push({ at: firstNumber(b), b }));
+  e.members.filter(b => !seen.has(b.id) && !onlyHeld(b, false)).forEach(b => rows.push({ at: firstNumber(b), b }));
   rows.sort((x, y) => x.at - y.at);
   const sub = (b, whole) => [whole ? '' : 'Companion work', statusLabel('books', b.status),
     formatsOf(b).map(f => (FMT_BADGE[f] || [, f])[1]).join(', ')].filter(Boolean).join(' · ');
@@ -458,12 +475,15 @@ function sheetSubHtml(g, rowHtml) {
   const by = new Map();
   g.members.forEach(b => subNumbers(b).forEach(n => { if (!by.has(n)) by.set(n, b); }));
   const ign = new Set(g.ignored);
+  const inSet = new Map();
+  (g.hits || []).forEach(h => seriesNumbers(h.number).forEach(n => { if (!inSet.has(n)) inSet.set(n, h); }));
   for (let n = 1; n <= g.max; n++) {
     const b = by.get(n);
     if (b) { if (!seen.has(b.id)) { rows.push({ at: n, b }); seen.add(b.id); } }
+    else if (inSet.has(n)) rows.push({ at: n, hit: inSet.get(n) });
     else rows.push({ at: n, gap: n, ignored: ign.has(n) });
   }
-  g.members.filter(b => !seen.has(b.id)).forEach(b => rows.push({ at: firstSubNumber(b), b }));
+  g.members.filter(b => !seen.has(b.id) && !(g.key && onlyHeld(b, true))).forEach(b => rows.push({ at: firstSubNumber(b), b }));
   rows.sort((x, y) => x.at - y.at);
   const numOf = g.key ? b => splitSeries(b.subseries).number : b => splitSeries(b.series).number;
   const whole = g.key ? isWholeSub : isWholeOwned;

@@ -26,7 +26,9 @@ function seriesStatus() {
   const spelling = seriesSpellings();
   // Each book's own series, and the series of each story in it that is a
   // whole book — [book, "Name #N"] pairs.
-  const owned = books.flatMap(b => [[b, b.series], ...(b.stories || []).filter(st => st.book && st.series).map(st => [b, st.series])]);
+  // A story that names a sub-series ("The Horus Heresy #17" under Warhammer
+  // 40,000) is numbered in that sub-series, not in a series of its own.
+  const owned = books.flatMap(b => [[b, b.series], ...(b.stories || []).filter(st => st.book && st.series && !storyPlace(st).sub).map(st => [b, st.series])]);
   for (const [b, series] of owned) {
     const { name, number } = splitSeries(series);
     const nums = seriesNumbers(number).filter(n => Number.isInteger(n) && n >= 1 && n <= 500);

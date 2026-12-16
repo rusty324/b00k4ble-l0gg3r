@@ -495,16 +495,68 @@ function findInAnthology(draft, excludeId = null) {
   }
   return null;
 }
+// Where a story's series puts it: { top, sub, number }, top and sub being
+// series keys (sub '' for the series itself). A story names its series as
+// the reader knows it, which is often a sub-series: "The Horus Heresy #17"
+// in a library that files those books as Warhammer 40,000 > The Horus
+// Heresy #17. A name no book uses as its series but some book uses as its
+// sub-series is that sub-series, under the series those books are in (the
+// one most of them use). -> null for a story with no series.
+let _subParents = { at: -1, arr: null, map: null };
+function subseriesParents() {
+  const at = typeof _booksMutation === 'number' ? _booksMutation : 0;
+  if (_subParents.at === at && _subParents.arr === books && _subParents.map) return _subParents.map;
+  const tops = new Set(), votes = new Map();   // sub key -> Map(top key -> books)
+  for (const b of books) {
+    const top = seriesKey(splitSeries(b.series).name);
+    if (top) tops.add(top);
+    const sub = seriesKey(splitSeries(b.subseries).name);
+    if (!top || !sub) continue;
+    if (!votes.has(sub)) votes.set(sub, new Map());
+    const v = votes.get(sub);
+    v.set(top, (v.get(top) || 0) + 1);
+  }
+  const map = new Map();
+  for (const [sub, v] of votes) {
+    if (tops.has(sub)) continue;
+    let best = null, n = 0;
+    for (const [top, c] of v) if (c > n) { best = top; n = c; }
+    map.set(sub, best);
+  }
+  _subParents = { at, arr: books, map };
+  return map;
+}
+function storyPlace(story) {
+  const sp = splitSeries(story && story.series);
+  const k = seriesKey(sp.name);
+  if (!k) return null;
+  const parent = subseriesParents().get(k);
+  return parent ? { top: parent, sub: k, number: sp.number } : { top: k, sub: '', number: sp.number };
+}
 // Every story in the library that sits in a series, newest records last:
-// [{ book, story, number }] for a series key, in series order.
+// [{ book, story, number, sub }] for a series key, in series order — the
+// series's own stories (sub '') and those of its sub-series (sub = that
+// sub-series's key, numbered in it).
 function storiesOfSeries(key) {
   const out = [];
   for (const b of books) for (const story of b.stories || []) {
-    const sp = splitSeries(story.series);
-    if (sp.name && seriesKey(sp.name) === key) out.push({ book: b, story, number: sp.number });
+    const at = storyPlace(story);
+    if (at && at.top === key) out.push({ book: b, story, number: at.number, sub: at.sub });
   }
   const first = n => { const x = seriesNumbers(n); return x.length ? Math.min(...x) : Infinity; };
   return out.sort((a, b) => first(a.number) - first(b.number) || a.story.title.localeCompare(b.story.title));
+}
+// The numbers a book's whole-book stories hold at one place: series `top`,
+// sub-series `sub` ('' for the series's own numbering). An omnibus filed in
+// a series with no number of its own is a volume by these: "#16–20".
+function wholeStoryNumbers(b, top, sub = '') {
+  const out = new Set();
+  for (const story of b.stories || []) {
+    if (!story.book) continue;
+    const at = storyPlace(story);
+    if (at && at.top === top && at.sub === sub) seriesNumbers(at.number).forEach(n => out.add(n));
+  }
+  return [...out].sort((x, y) => x - y);
 }
 
 // "Cosmere #4 · Mistborn #2" — how a card and a detail sheet show it.
