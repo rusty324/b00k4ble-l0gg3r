@@ -42,7 +42,9 @@ const YEAR_FILL_GROUPS = {
   filled:    { label: 'Filled from Open Library' },
 };
 // The report's groups, by the answer each holds ("filled": years written by a
-// run or picked here, listed so a wrong one can be corrected).
+// run, listed so a wrong one can be corrected). A book given its year here —
+// typed or picked — is settled: it leaves the report the next time the report
+// is drawn (reopened, Continue, a run's end), and from its counts.
 const yearFillGroupOf = r => (r === 'found' || r === 'picked' ? 'filled' : r);
 
 // The run's record, kept across reloads:
@@ -208,7 +210,7 @@ function pickYearFill(id, y) {
   const b = books.find(x => String(x.id) === String(id));
   const state = readYearFill();
   if (b && yearBlank(b)) { b.year = y; save(); if (typeof renderPage === 'function') renderPage(); }
-  if (state && state.results[id]) { state.results[id] = { r: 'picked', y, applied: true }; writeYearFill(state); }
+  if (state && state.results[id]) { state.results[id] = { r: 'picked', y, applied: true, typed: true }; writeYearFill(state); }
   paintYearFill();
 }
 
@@ -230,12 +232,21 @@ function typeYearFill(input) {
   save();
   if (typeof renderPage === 'function') renderPage();
   input.classList.add('yf-saved');
+  // Settled (see yearFillSettled); clearing the field un-settles it.
+  const state = readYearFill();
+  if (state && state.results[id]) { state.results[id].typed = true; writeYearFill(state); }
 }
+
+// A book given its year in the report, which still has one.
+function yearFillSettled(res, b) { return !!(res && res.typed && b && !yearBlank(b)); }
 
 // ── Sheet ─────────────────────────────────────────────────────────────
 function yearFillCounts(state) {
   const c = { found: 0, edition: 0, ambiguous: 0, notfound: 0, noinfo: 0, error: 0, picked: 0 };
-  if (state) for (const res of Object.values(state.results)) c[res.r] = (c[res.r] || 0) + 1;
+  if (state) {
+    const byId = new Map(books.map(b => [String(b.id), b]));
+    for (const [id, res] of Object.entries(state.results)) if (!yearFillSettled(res, byId.get(id))) c[res.r] = (c[res.r] || 0) + 1;
+  }
   return c;
 }
 
@@ -272,7 +283,7 @@ function paintYearFill() {
     const c = yearFillCounts(report);
     const byId = new Map(books.map(b => [String(b.id), b]));
     const lists = Object.entries(YEAR_FILL_GROUPS).map(([r, g]) => {
-      const items = Object.entries(report.results).filter(([id, res]) => yearFillGroupOf(res.r) === r && byId.has(id))
+      const items = Object.entries(report.results).filter(([id, res]) => yearFillGroupOf(res.r) === r && byId.has(id) && !yearFillSettled(res, byId.get(id)))
         .filter(([id, res]) => r !== 'ambiguous' || yearBlank(byId.get(id)));
       if (!items.length) return '';
       const li = items.slice(0, 200).map(([id, res]) => {
