@@ -328,6 +328,7 @@ function renderSeriesView(all, sort, grid) {
   const obs = getCoverObserver();
   grid.querySelectorAll('[data-book-id]').forEach(el => obs.observe(el));
   renderPagination(entries.length, totalPages);
+  refreshSeriesSheet();
 }
 
 // The sort menu offers the Series view's orders in Series mode and the
@@ -376,11 +377,11 @@ function selectSeriesBooks(key) {
 // ─── the phone sheet ──────────────────────────────────────────────────
 let _sheetKey = null, _sheetReturn = null;
 
-function openSeriesSheet(key) {
+function openSeriesSheet(key, redraw = false) {
   const e = seriesEntryByKey(key);
   if (!e) return;
   _sheetKey = key;
-  _sheetReturn = document.activeElement;
+  if (!redraw) _sheetReturn = document.activeElement;
   const read = e.members.filter(b => b.status === 'read').length;
   const byNumber = new Map();
   e.members.forEach(b => seriesNumbers(splitSeries(b.series).number).forEach(n => { if (!byNumber.has(n)) byNumber.set(n, b); }));
@@ -441,7 +442,7 @@ function openSeriesSheet(key) {
   const obs = getCoverObserver();
   document.querySelectorAll('#seriesBody [data-book-id]').forEach(el => obs.observe(el));
   document.getElementById('seriesModal').classList.add('open');
-  document.querySelector('#seriesBody .series-sheet-close')?.focus();
+  if (!redraw) document.querySelector('#seriesBody .series-sheet-close')?.focus();
 }
 
 // One sub-series in the phone sheet: heading, strip, and its volumes with
@@ -469,17 +470,28 @@ function sheetSubHtml(g, rowHtml) {
     </section>`;
 }
 
-// Draw the open sheet again after its books changed (a bulk action taken
-// while it is open), keeping its scroll, the focus to return to, and the
-// selection marks. A series left with no books closes it.
+// Draw the open sheet again after its books changed: an edit, a delete, a
+// bulk action or a merge taken while it is open, or a change synced from
+// another device. Series mode's render() calls it, so every change that
+// redraws the list redraws the sheet too. It keeps the sheet's scroll, the
+// focus (no jump to the close button: on iPhone that scrolled the sheet to
+// its top), the focus to return to, and the selection marks. A series left
+// with no books closes it.
 function refreshSeriesSheet() {
   if (_sheetKey === null || !document.getElementById('seriesModal')?.classList.contains('open')) return;
   if (!seriesEntryByKey(_sheetKey)) { closeSeriesSheet(); return; }
-  // Opening again would take the focus to return to from inside the sheet.
-  const back = _sheetReturn, top = document.getElementById('seriesBody').scrollTop;
-  openSeriesSheet(_sheetKey);
-  _sheetReturn = back;
-  document.getElementById('seriesBody').scrollTop = top;
+  const body = document.getElementById('seriesBody');
+  const top = body.scrollTop;
+  // The control that had the focus, found again in the new rows by what it does.
+  const had = body.contains(document.activeElement) ? document.activeElement : null;
+  const sig = had && (['data-detail', 'data-series-add', 'data-series-select', 'data-order-mode', 'data-order-arrange']
+    .map(a => had.hasAttribute(a) ? `[${a}="${CSS.escape(had.getAttribute(a))}"]` : '').find(Boolean) || '')
+    + (had?.dataset.mode ? `[data-mode="${CSS.escape(had.dataset.mode)}"]` : '');
+  openSeriesSheet(_sheetKey, true);
+  body.scrollTop = top;
+  if (had) (sig && body.querySelector(sig) || body.querySelector('.series-sheet-close'))?.focus({ preventScroll: true });
+  // WebKit can settle the scroll of a replaced list a frame later.
+  requestAnimationFrame(() => { if (Math.abs(body.scrollTop - top) > 1) body.scrollTop = top; });
   if (typeof bulkActive === 'function' && bulkActive()) paintBulk();
 }
 
