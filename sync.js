@@ -385,7 +385,7 @@ function logLine(e) {
     : [e.added && `+${e.added} added`, e.changed && `~${e.changed} changed`, e.removed && `−${e.removed} removed`]
         .filter(Boolean).join(', ') || 'no record changes';
   const size = e.before != null && e.after != null && e.before !== e.after
-    ? ` · ${e.before} → ${e.after} records` : (e.after != null ? ` · ${e.after} records` : '');
+    ? ` · ${e.before} → ${plural(e.after, 'record')}` : (e.after != null ? ` · ${plural(e.after, 'record')}` : '');
   // A write that took records away is what a reset looks like: flag it.
   const shrank = e.removed > 0 || (e.before != null && e.after != null && e.after < e.before);
   return h('li', { class: shrank ? 'gh-log-row gh-log-shrank' : 'gh-log-row' },

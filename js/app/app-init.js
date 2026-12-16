@@ -53,7 +53,7 @@ function importData(e) {
       if (!data) throw new Error('Expected a JSON array, or an export with an "items" array');
 
       if (activeTab === 'media') {
-        if (!confirm(`Import ${data.length} media items? Duplicates (by ID) will be skipped.`)) return;
+        if (!confirm(`Import ${plural(data.length, 'media item')}? Duplicates (by ID) will be skipped.`)) return;
         const existingIds = new Set(mediaLibrary.map(m => m.id));
         const newItems = data
           .map(normalizeMediaItem)
@@ -62,9 +62,9 @@ function importData(e) {
         mediaLibrary = [...mediaLibrary, ...newItems];
         saveMedia();
         renderPage();
-        alert(`Imported ${newItems.length} new titles (${data.length - newItems.length} duplicates skipped).`);
+        alert(`Imported ${plural(newItems.length, 'new title', 'new titles')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
       } else if (activeTab === 'wishlist') {
-        if (!confirm(`Import ${data.length} wishlist items? Duplicates (by ID) will be skipped.`)) return;
+        if (!confirm(`Import ${plural(data.length, 'wishlist item')}? Duplicates (by ID) will be skipped.`)) return;
         const existingIds = new Set(bookWishlist.map(w => w.id));
         const newItems = data
           .map(normalizeWishlistItem)
@@ -73,9 +73,9 @@ function importData(e) {
         bookWishlist = [...bookWishlist, ...newItems];
         saveWishlist();
         renderPage();
-        alert(`Imported ${newItems.length} new items (${data.length - newItems.length} duplicates skipped).`);
+        alert(`Imported ${plural(newItems.length, 'new item', 'new items')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
       } else if (activeTab === 'games') {
-        if (!confirm(`Import ${data.length} games? Duplicates (by ID) will be skipped.`)) return;
+        if (!confirm(`Import ${plural(data.length, 'game')}? Duplicates (by ID) will be skipped.`)) return;
         const existingIds = new Set(videoGames.map(g => g.id));
         const newItems = data
           .map(normalizeVideoGame)
@@ -84,9 +84,9 @@ function importData(e) {
         videoGames = [...videoGames, ...newItems];
         saveGames();
         renderPage();
-        alert(`Imported ${newItems.length} new games (${data.length - newItems.length} duplicates skipped).`);
+        alert(`Imported ${plural(newItems.length, 'new game', 'new games')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
       } else {
-        if (!confirm(`Import ${data.length} books? Duplicates (by ID) will be skipped.`)) return;
+        if (!confirm(`Import ${plural(data.length, 'book')}? Duplicates (by ID) will be skipped.`)) return;
         const existingIds = new Set(books.map(b => b.id));
         const newBooks = data
           .map(normalizeBook)
@@ -95,7 +95,7 @@ function importData(e) {
         books = [...books, ...newBooks];
         save();
         renderPage();
-        alert(`Imported ${newBooks.length} new books (${data.length - newBooks.length} duplicates skipped).`);
+        alert(`Imported ${plural(newBooks.length, 'new book', 'new books')} (${plural(data.length - newBooks.length, 'duplicate')} skipped).`);
       }
 
     } catch (err) {
