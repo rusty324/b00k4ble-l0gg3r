@@ -66,6 +66,7 @@
           <button class="settings-item" id="settingsSetsBtn" onclick="openSetList(); closeSettingsMenu()">🗂 Sets…</button>
           <button class="settings-item" id="settingsCollectionBtn" onclick="switchTab('media'); openCollectionModal(); closeSettingsMenu()">📦 Add a collection…</button>
           <button class="settings-item" id="settingsDupesBtn" onclick="openDuplicates(); closeSettingsMenu()">🧹 Find duplicates…</button>
+          <button class="settings-item" id="settingsYearFillBtn" onclick="openYearFill(); closeSettingsMenu()">📅 Fill missing first-published years…</button>
           <button class="settings-item" id="settingsCoverDlBtn" onclick="openCoverDownload(); closeSettingsMenu()">🖼 Save copies of linked covers…</button>
           <button class="settings-item" id="settingsIconsBtn" onclick="openIconSheet(); closeSettingsMenu()">🎨 Icons…</button>
           <button class="settings-item" id="settingsSyncBtn" onclick="openSyncModal(); closeSettingsMenu()">🔄 Sync &amp; backup…</button>
@@ -964,6 +965,11 @@
   <div class="modal" id="coverDlBody"></div>
 </div>
 
+<!-- Fill missing first-published years — filled by openYearFill() (js/app/year-fill.js) -->
+<div class="modal-backdrop" id="yearFillModal" onclick="handleYearFillBackdrop(event)" role="dialog" aria-modal="true" aria-labelledby="yearFillTitle">
+  <div class="modal" id="yearFillBody"></div>
+</div>
+
 <!-- Your own icons in place of the built-in emoji — filled by openIconSheet() (js/app/custom-icons.js) -->
 <div class="modal-backdrop" id="iconsModal" onclick="handleIconsBackdrop(event)" role="dialog" aria-modal="true" aria-labelledby="iconsTitle">
   <div class="modal" id="iconsBody"></div>
@@ -1077,6 +1083,7 @@
 <script src="js/app/set-view.js"></script>
 <script src="js/app/cover-files.js"></script>
 <script src="js/app/cover-download.js"></script>
+<script src="js/app/year-fill.js"></script>
 <script src="js/app/custom-icons.js"></script>
 <script src="js/app/filters-sheet.js"></script>
 <script src="js/app/update-check.js"></script>
