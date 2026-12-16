@@ -192,6 +192,15 @@ function seriesCover(e, cls = 'series-cover') {
   return `<span class="${cls} series-tile" data-book-id="${e.members[0].id}" aria-hidden="true" style="background:${tileColor(e.name)}">${esc(initials(e.name))}</span>`;
 }
 
+// A row's thumbnail in the phone sheet: the book's cover when it has one
+// (a story shows the book that holds it), else a colored tile that the cover
+// loader fills in once it scrolls into view (data-book-id, see getCoverObserver).
+function volTile(b, colorKey) {
+  const c = b.coverUrl || _coverCache[b.id];
+  if (c && c !== 'none' && c !== 'pending') return `<img class="vol-row-tile" src="${esc(c)}" alt="" loading="lazy" decoding="async">`;
+  return `<span class="vol-row-tile series-tile" data-book-id="${b.id}" aria-hidden="true" style="background:${tileColor(colorKey)}"></span>`;
+}
+
 const FMT_BADGE = { physical: ['badge-physical', 'Physical'], ebook: ['badge-ebook', 'E-book'], audio: ['badge-audio', 'Audiobook'] };   // icons: custom-icons.js
 const formatBadges = members => [...new Set(members.flatMap(b => formatsOf(b)))]
   .map(f => `<span class="badge ${(FMT_BADGE[f] || [''])[0]}">${FMT_BADGE[f] ? `${ico('books', f)} ${FMT_BADGE[f][1]}` : esc(f)}</span>`).join('');
@@ -395,12 +404,12 @@ function openSeriesSheet(key) {
     formatsOf(b).map(f => (FMT_BADGE[f] || [, f])[1]).join(', ')].filter(Boolean).join(' · ');
   const rowHtml = (r, canAdd = true, numOf = b => splitSeries(b.series).number, whole = isWholeOwned) => r.hit
         ? `<button type="button" class="vol-row" data-detail="books:${r.hit.book.id}">
-             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.hit.story.title)}"></span>
+             ${volTile(r.hit.book, r.hit.story.title)}
              <span class="vol-row-text"><span class="vol-row-title"><span class="vol-row-n">#${esc(r.hit.number)}</span> ${esc(r.hit.story.title)}</span>
              <span class="vol-row-sub">In ${esc(r.hit.book.title)}${r.hit.story.read ? ' · Read' : ''}</span></span></button>`
         : r.b
         ? `<button type="button" class="vol-row" data-detail="books:${r.b.id}">
-             <span class="vol-row-tile" aria-hidden="true" style="background:${tileColor(r.b.title)}"></span>
+             ${volTile(r.b, r.b.title)}
              <span class="vol-row-text"><span class="vol-row-title">${numOf(r.b) ? `<span class="vol-row-n">#${esc(numOf(r.b))}</span> ` : ''}${esc(r.b.title)}</span>
              <span class="vol-row-sub">${esc(sub(r.b, whole(r.b)))}</span></span></button>`
         : `<div class="vol-row vol-gap${r.ignored ? ' vol-ignored' : ''}">
@@ -427,6 +436,8 @@ function openSeriesSheet(key) {
     <div class="series-sheet-list">
       ${e.subs ? e.subs.map(g => sheetSubHtml(g, rowHtml)).join('') : rows.map(r => rowHtml(r)).join('')}
     </div>`;
+  const obs = getCoverObserver();
+  document.querySelectorAll('#seriesBody [data-book-id]').forEach(el => obs.observe(el));
   document.getElementById('seriesModal').classList.add('open');
   document.querySelector('#seriesBody .series-sheet-close')?.focus();
 }
