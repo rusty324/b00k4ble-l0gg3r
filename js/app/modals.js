@@ -26,6 +26,7 @@ function openAddModal() {
   fillSeriesForm('f', 'books', null);
   setStories([]);
   syncIdentifyButtons();
+  paintSeriesNav(null);
   document.getElementById('modal').classList.add('open');
   resetDup('books');
   document.getElementById('f-title').focus();
@@ -63,6 +64,7 @@ function openEditModal(id) {
   fillSeriesForm('f', 'books', b);
   setStories(b.stories);
   syncIdentifyButtons();
+  paintSeriesNav(b);
   document.getElementById('modal').classList.add('open');
   resetDup('books');      // a warning left from an earlier add must not linger here
 }
@@ -178,7 +180,7 @@ function canonicalSeriesName(name, excludeId) {
 
 function saveBook() {
   const title = document.getElementById('f-title').value.trim();
-  if (!title) { document.getElementById('f-title').focus(); return; }
+  if (!title) { document.getElementById('f-title').focus(); return false; }
 
   const subtitle   = document.getElementById('f-subtitle').value.trim();
   const year       = document.getElementById('f-year').value.trim();
@@ -201,10 +203,10 @@ function saveBook() {
 
   if (!copies.length) {
     document.getElementById('fmt-error').style.display = 'block';
-    return;
+    return false;
   }
   document.getElementById('fmt-error').style.display = 'none';
-  if (editingId === null && dupBlocksSave('books')) return;
+  if (editingId === null && dupBlocksSave('books')) return false;
 
   const status = document.querySelector('input[name="status"]:checked').value;
   const notes  = document.getElementById('f-notes').value.trim();
@@ -227,6 +229,48 @@ function saveBook() {
   if (editingId === null) completeWishlistMove('books');
   closeModal();
   render();
+  return true;
+}
+
+// ─── SAVE AND GO TO THE NEXT / PREVIOUS BOOK OF A SERIES ──────────────
+// Editing a book from the Series view offers "Save & previous" and "Save &
+// next": save this one, then open the edit form on its neighbour in the
+// series, in the order the series is showing (its sections, or the reading
+// order picked for it: reading-orders.js). The neighbours are worked out
+// when the form opens, so the buttons go where their titles said even if
+// this edit renumbers the book. The whole series counts, not only the books
+// a filter leaves showing: "next in the series" is the series' next.
+let _seriesNav = null;   // { prev, next } book ids while the form offers them
+
+function seriesNeighbours(b) {
+  if (activeTab !== 'books' || viewMode !== 'series' || !b) return null;
+  const name = splitSeries(b.series).name;
+  if (!name) return null;
+  const key = seriesKey(name);
+  const mode = orderModeOf(key);
+  const list = mode === 'series' ? seriesOrderOf(seriesBooksOf(key)) : orderedBooks(key, mode).books;
+  const i = list.findIndex(x => x.id === b.id);
+  if (i === -1 || list.length < 2) return null;
+  return { prev: i > 0 ? list[i - 1].id : null, next: i < list.length - 1 ? list[i + 1].id : null };
+}
+
+function paintSeriesNav(b) {
+  _seriesNav = seriesNeighbours(b);
+  [['f-savePrev', 'prev', 'previous'], ['f-saveNext', 'next', 'next']].forEach(([id, dir, word]) => {
+    const btn = document.getElementById(id);
+    const to = _seriesNav && _seriesNav[dir] !== null ? books.find(x => x.id === _seriesNav[dir]) : null;
+    btn.hidden = !to;
+    btn.title = to ? `Save this book, then edit the ${word} one: “${to.title}”` : '';
+  });
+}
+
+function saveBookAndGo(dir) {
+  const to = _seriesNav ? _seriesNav[dir < 0 ? 'prev' : 'next'] : null;
+  if (!saveBook()) return;
+  if (to === null || !books.some(x => x.id === to)) return;
+  openEditModal(to);
+  document.querySelector('#modal .modal').scrollTop = 0;
+  document.getElementById('f-title').focus({ preventScroll: true });
 }
 
 function deleteBook(id) {
