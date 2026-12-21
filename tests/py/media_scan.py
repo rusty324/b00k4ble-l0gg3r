@@ -146,4 +146,17 @@ out['bare_status'] = p.returncode
 out['bare_books'] = json.loads((tmp / 'bare' / 'new-books.json').read_text())['items'] if p.returncode == 0 else None
 out['bare_media'] = json.loads((tmp / 'bare' / 'new-media.json').read_text())['items'] if p.returncode == 0 else None
 
+# --data: the data repo's folder, read in place of --books / --media
+d = tmp / 'datarepo'; d.mkdir()
+(d / 'books.json').write_text(json.dumps(books)); (d / 'media.json').write_text(json.dumps(media))
+p = run('--data', str(d), '--out', str(tmp / 'viadata'))
+out['data_status'] = p.returncode
+via = lambda n: json.loads((tmp / 'viadata' / n).read_text()) if p.returncode == 0 else None
+out['data_same'] = p.returncode == 0 and \
+    [x['title'] for x in via('new-books.json')['items']] == [x['title'] for x in out['new-books.json']['items']] and \
+    [x['title'] for x in via('new-media.json')['items']] == [x['title'] for x in out['new-media.json']['items']] and \
+    via('report.json')['bookCopiesToAdd'] == out['report.json']['bookCopiesToAdd']
+p = run('--data', str(tmp / 'nowhere'), '--out', str(tmp / 'x'))
+out['data_missing_status'] = p.returncode
+
 print(json.dumps(out))

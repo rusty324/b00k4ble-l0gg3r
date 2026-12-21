@@ -18,9 +18,14 @@ Usage (on the server, from wherever this repo is cloned):
     python3 scan_media.py --out ~/library-scan
 
 Export the two files from the app first (Books tab → ⋯ → Export, then the
-Movies & TV tab → ⋯ → Export). The private data repo's books.json and
-media.json work too, as long as no sync password is set (they are
-encrypted otherwise).
+Movies & TV tab → ⋯ → Export). Or skip that: with a clone of the private
+data repo on the server, `git pull` it and pass its library folder,
+
+    python3 scan_media.py --data ~/data-repo/mediaLibrarySaveData --out ~/library-scan
+
+which reads books.json and media.json from it. That needs no sync password
+set (the files are encrypted otherwise). The data repo is only read: the
+app stays the one writer of its files.
 
 What it writes, in --out:
 
@@ -650,12 +655,22 @@ def main():
     ap.add_argument('--root', default='/mnt/media', help='The media folder (default /mnt/media)')
     for k in ('audiobooks', 'ebooks', 'movies', 'shows'):
         ap.add_argument(f'--{k}', metavar='PATH', help=f'The {k} folder (default <root>/{k}); "none" to skip it')
+    ap.add_argument('--data', metavar='DIR',
+                    help="A clone of the data repo's library folder (holding books.json and media.json): "
+                         'reads both, in place of --books and --media')
     ap.add_argument('--books', metavar='PATH', help="The app's Books export (or the data repo's books.json)")
     ap.add_argument('--media', metavar='PATH', help="The app's Movies & TV export (or the data repo's media.json)")
     ap.add_argument('--out', metavar='DIR', default='scan-results', help='Where to write the results (default ./scan-results)')
     ap.add_argument('--media-copy-format', default='digital', choices=['digital', 'bluray', 'dvd', 'streaming'],
                     help='The copy a new film or show gets (default digital)')
     args = ap.parse_args()
+
+    if args.data:
+        d = Path(args.data).expanduser()
+        if not (d / 'books.json').exists() and not (d / 'media.json').exists():
+            ap.error(f'--data: no books.json or media.json in {d}')
+        args.books = args.books or (str(d / 'books.json') if (d / 'books.json').exists() else None)
+        args.media = args.media or (str(d / 'media.json') if (d / 'media.json').exists() else None)
 
     root = Path(args.root).resolve()
     folders = {}

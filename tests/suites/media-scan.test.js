@@ -63,6 +63,10 @@ const J = JSON.stringify;
   check('with no exports, every book found is new; skipped folders give no films',
     r.bare_status === 0 && r.bare_books.length === 10 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
 
+  check('--data reads books.json and media.json from a data repo folder, with the same result',
+    r.data_status === 0 && r.data_same === true, `status ${r.data_status}`);
+  check('--data on a folder without them fails', r.data_missing_status !== 0);
+
   // ── 2. Importing the results into the app ─────────────────────────
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mscan-'));
   const booksFile = path.join(dir, 'new-books.json'), mediaFile = path.join(dir, 'new-media.json');

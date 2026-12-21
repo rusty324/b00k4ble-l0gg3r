@@ -42,7 +42,9 @@ python3 scan_media.py --books my-library.json --media my-media-library.json --ou
 `--root` sets the media folder (default `/mnt/media`); `--ebooks`,
 `--audiobooks`, `--movies`, `--shows` override one folder or skip it
 (`none`). Then import `new-books.json` on the Books tab and `new-media.json`
-on the Movies & TV tab, and work through `report.txt`. Import only adds;
+on the Movies & TV tab, and work through `report.txt`. With a clone of the
+private data repo on the server, `git pull` it and pass
+`--data <clone>/<library folder>` instead of the two exports. Import only adds;
 export again before the next scan, so that what you imported is matched and
 not offered twice. `git pull` updates the script.
 
