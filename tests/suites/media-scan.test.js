@@ -67,6 +67,15 @@ const J = JSON.stringify;
     r.data_status === 0 && r.data_same === true, `status ${r.data_status}`);
   check('--data on a folder without them fails', r.data_missing_status !== 0);
 
+  const N = r.nightly;
+  check('the nightly script runs three nights without error', J(N.status) === J([0, 0, 0]), N.err);
+  check('…commits the results to their own branch, holding only them',
+    J(N.files) === J(['new-books.json', 'new-media.json', 'report.json', 'report.txt']), J(N.files));
+  check('…makes no commit when nothing changed, and one when the library did',
+    J(N.commits) === J([1, 1, 2]) && /No change/.test(N.second), J(N.commits) + ' ' + N.second);
+  check('…reads the library at its newest (a book added in the app is no longer offered)', N.artemis_gone === true);
+  check('…and never writes to main', J(N.main_files) === J(['mediaLibrarySaveData/books.json', 'mediaLibrarySaveData/media.json']), J(N.main_files));
+
   // ── 2. Importing the results into the app ─────────────────────────
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mscan-'));
   const booksFile = path.join(dir, 'new-books.json'), mediaFile = path.join(dir, 'new-media.json');

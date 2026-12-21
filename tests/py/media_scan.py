@@ -159,4 +159,46 @@ out['data_same'] = p.returncode == 0 and \
 p = run('--data', str(tmp / 'nowhere'), '--out', str(tmp / 'x'))
 out['data_missing_status'] = p.returncode
 
+# scripts/nightly-scan.sh: pulls a data repo clone, scans, and commits the
+# results to their own branch only when they changed.
+def git(*a, cwd=None):
+    return subprocess.run(['git', '-c', 'init.defaultBranch=main', *a], cwd=cwd, capture_output=True, text=True)
+
+remote = tmp / 'remote.git'
+git('init', '-q', '--bare', str(remote))
+seed = tmp / 'seed'
+git('clone', '-q', str(remote), str(seed))
+git('config', 'user.email', 't@t', cwd=seed); git('config', 'user.name', 't', cwd=seed)
+(seed / 'mediaLibrarySaveData').mkdir()
+(seed / 'mediaLibrarySaveData' / 'books.json').write_text(json.dumps(books))
+(seed / 'mediaLibrarySaveData' / 'media.json').write_text(json.dumps(media))
+git('add', '-A', cwd=seed); git('commit', '-qm', 'data', cwd=seed); git('push', '-q', 'origin', 'HEAD:main', cwd=seed)
+clone = tmp / 'pk'
+git('clone', '-q', str(remote), str(clone))
+git('config', 'user.email', 't@t', cwd=clone); git('config', 'user.name', 't', cwd=clone)
+
+def nightly():
+    return subprocess.run(['bash', str(REPO / 'scripts' / 'nightly-scan.sh'), str(clone)], capture_output=True, text=True,
+                          env={**os.environ, 'MEDIA_ROOT': str(root)})
+
+def branch_log():
+    r = git('log', '--format=%s', 'scan-reports', cwd=remote)
+    return r.stdout.split('\n')[:-1] if r.returncode == 0 else []
+
+n1 = nightly(); log1 = branch_log()
+n2 = nightly(); log2 = branch_log()
+# The app adds Artemis (what the scan offered): the next night's results change.
+books2 = books + [{'id': 105, 'title': 'Artemis', 'author': 'Andy Weir', 'copies': [{'format': 'audio'}]}]
+(seed / 'mediaLibrarySaveData' / 'books.json').write_text(json.dumps(books2))
+git('commit', '-qam', 'more', cwd=seed); git('push', '-q', 'origin', 'HEAD:main', cwd=seed)
+n3 = nightly(); log3 = branch_log()
+files = git('ls-tree', '--name-only', 'scan-reports', cwd=remote).stdout.split()
+main_files = git('ls-tree', '-r', '--name-only', 'main', cwd=remote).stdout.split()
+out['nightly'] = {
+    'status': [n1.returncode, n2.returncode, n3.returncode], 'err': (n1.stderr + n2.stderr + n3.stderr)[-600:],
+    'commits': [len(log1), len(log2), len(log3)], 'second': n2.stdout.strip(),
+    'files': sorted(files), 'main_files': sorted(main_files),
+    'artemis_gone': 'Artemis' not in git('show', 'scan-reports:new-books.json', cwd=remote).stdout,
+}
+
 print(json.dumps(out))

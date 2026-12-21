@@ -44,7 +44,14 @@ python3 scan_media.py --books my-library.json --media my-media-library.json --ou
 (`none`). Then import `new-books.json` on the Books tab and `new-media.json`
 on the Movies & TV tab, and work through `report.txt`. With a clone of the
 private data repo on the server, `git pull` it and pass
-`--data <clone>/<library folder>` instead of the two exports. Import only adds;
+`--data <clone>/<library folder>` instead of the two exports.
+
+Nightly, from cron: `scripts/nightly-scan.sh <data repo clone>` pulls the
+clone, scans, and commits the results to a `scan-reports` branch of the data
+repo (an orphan branch holding only them; `main`, which the app syncs, is
+never written). It commits only when the results changed, so the branch's
+history shows the days something did. The clone's deploy key needs write
+access for the push. Import only adds;
 export again before the next scan, so that what you imported is matched and
 not offered twice. `git pull` updates the script.
 
