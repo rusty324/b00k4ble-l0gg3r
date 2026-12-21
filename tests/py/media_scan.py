@@ -16,14 +16,17 @@ def touch(rel, data=b'x'):
     return p
 
 
-def epub(rel, title, author):
+def epub(rel, title, author, isbn=''):
     p = root / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(p, 'w') as z:
         z.writestr('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
                    '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
         z.writestr('OEBPS/content.opf', '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">'
-                   f'<metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator></metadata></package>')
+                   f'<metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>'
+                   f'<dc:identifier id="uid">urn:uuid:1234</dc:identifier>'
+                   + (f'<dc:identifier opf:scheme="ISBN" xmlns:opf="http://www.idpf.org/2007/opf">{isbn}</dc:identifier>' if isbn else '')
+                   + '</metadata></package>')
 
 
 # ── ebooks/: Calibre's own config folder, a Calibre library, loose files ──
@@ -56,7 +59,8 @@ INSERT INTO ratings VALUES (1, 8);
 INSERT INTO books_ratings_link VALUES (1, 2, 1);
 INSERT INTO data VALUES (1, 1, 'EPUB', 'Dune'), (2, 1, 'MOBI', 'Dune'), (3, 2, 'EPUB', 'n'), (4, 3, 'AZW3', 'w'),
                         (5, 4, 'EPUB', 'Dune'), (6, 6, 'CBZ', 'o'), (7, 7, 'CBZ', 'o');
-INSERT INTO identifiers VALUES (1, 3, 'isbn', '978-0-7653-2635-5');
+INSERT INTO identifiers VALUES (1, 3, 'isbn', '978-0-7653-2635-5'), (2, 3, 'amazon', 'B003P2WO5E'),
+                               (3, 1, 'isbn', '9780441013593'), (4, 2, 'isbn', '0441569595');
 ''')
 db.commit(); db.close()
 touch('ebooks/Calibre Library/Frank Herbert/Dune (1)/Dune.epub')
@@ -64,7 +68,7 @@ touch('ebooks/Calibre Library/Frank Herbert/Dune (1)/Dune.mobi')
 # Loose: mobi + epub of one book, named Author - Title; an epub with its own metadata
 touch('ebooks/Loose/Peter Clines - Ex-Heroes.epub')
 touch('ebooks/Loose/Peter Clines - Ex-Heroes.mobi')
-epub('ebooks/Loose/scan0042.epub', 'The Martian', 'Andy Weir')
+epub('ebooks/Loose/scan0042.epub', 'The Martian', 'Andy Weir', '978-0-553-41802-6')
 
 # ── audiobooks/: Author/Title, Author/Series/N - Title {Narrator}, discs ──
 touch('audiobooks/Frank Herbert/Dune/01.mp3'); touch('audiobooks/Frank Herbert/Dune/02.mp3')
@@ -72,6 +76,16 @@ touch('audiobooks/Brandon Sanderson/The Stormlight Archive/Vol 2 - Words of Radi
 touch('audiobooks/Andy Weir/Project Hail Mary/CD1/t1.mp3'); touch('audiobooks/Andy Weir/Project Hail Mary/CD2/t1.mp3')
 touch('audiobooks/Andy Weir/Project Hail Mary/Project Hail Mary.epub')
 touch('audiobooks/Andy Weir/Artemis.m4b')   # a single-file book straight in its author folder
+# "Store metadata with item": Audiobookshelf's metadata.json beside the audio
+touch('audiobooks/Andy Weir/Project Hail Mary/metadata.json',
+      json.dumps({'title': 'Project Hail Mary', 'authors': ['Andy Weir'], 'narrators': ['Ray Porter'],
+                  'isbn': '9780593135228', 'asin': 'B08G9PRS1K'}).encode())
+# Audiobookshelf's own metadata folder (outside the media folder)
+absmeta = tmp / 'absmeta'
+for item, meta in (('li_art', {'title': 'Artemis', 'authors': ['Andy Weir'], 'narrators': ['Rosario Dawson'], 'isbn': '978-1-5247-7952-0', 'asin': 'B0728ZY6X4'}),
+                   ('li_dune', {'title': 'Dune', 'authors': ['Frank Herbert'], 'isbn': '9781427201430', 'asin': 'B002V1OF70'})):
+    (absmeta / 'items' / item).mkdir(parents=True)
+    (absmeta / 'items' / item / 'metadata.json').write_text(json.dumps(meta))
 
 # ── movies/ and shows/ ──
 touch('movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999).mkv')
@@ -120,7 +134,7 @@ def tree_state():
 
 
 def run(*args):
-    return subprocess.run([sys.executable, '-B', str(REPO / 'scan_media.py'), '--root', str(root), *args],
+    return subprocess.run([sys.executable, '-B', str(REPO / 'scan_media.py'), '--root', str(root), '--abs-metadata', str(absmeta), *args],
                           capture_output=True, text=True, cwd=tmp)
 
 

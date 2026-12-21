@@ -40,6 +40,15 @@ The report also lists what import cannot do for you, to fix by hand:
     - copies to add: a book you have whose ebook or audiobook is on the
       server but not recorded in the app; a show with seasons on the server
       that its copies do not list.
+    - ISBN / ASIN to add: a copy the app holds without the identifier the
+      server knows for it.
+
+Identifiers, per copy: an ebook's ISBN from Calibre (or the epub's own
+metadata) and its Kindle ASIN from Calibre's "amazon" identifier; an
+audiobook's ISBN and ASIN from Audiobookshelf: a metadata.json beside the
+audio ("Store metadata with item"), else its metadata folder
+(--abs-metadata, default /mnt/docker-data/audiobookshelf/metadata), else an
+"[ASIN]" in the folder name.
     - not on the server: a book recorded as an ebook or audiobook, or a film
       or show, that the scan did not find. Often fine (a Kindle or Audible
       copy), sometimes a sign a file went missing.
@@ -172,10 +181,30 @@ class BookIndex:
         return None
 
 
+def clean_isbn(v):
+    """An ISBN-10 or -13, digits only, or ''."""
+    v = re.sub(r'[^0-9X]', '', str(v or '').upper())
+    return v if len(v) in (10, 13) else ''
+
+
+def clean_asin(v):
+    v = re.sub(r'[^0-9A-Z]', '', str(v or '').upper())
+    return v if len(v) == 10 else ''
+
+
+def add_ids(rec, fmt, isbn='', asin=''):
+    """Records an ISBN / ASIN for one format of a scanned book, unless it has one."""
+    ids = rec.setdefault('ids', {}).setdefault(fmt, {})
+    if clean_isbn(isbn) and not ids.get('isbn'):
+        ids['isbn'] = clean_isbn(isbn)
+    if clean_asin(asin) and not ids.get('asin'):
+        ids['asin'] = clean_asin(asin)
+
+
 def book_ids(rec):
     """Every ISBN / ASIN a record (app or scanned) holds, as 'isbn:…' / 'asin:…'."""
     out = set()
-    for c in list(rec.get('copies') or []) + [rec]:
+    for c in list(rec.get('copies') or []) + list((rec.get('ids') or {}).values()) + [rec]:
         if not isinstance(c, dict):
             continue
         isbn = re.sub(r'[^0-9X]', '', str(c.get('isbn') or '').upper())
@@ -265,7 +294,10 @@ def read_calibre(lib, root, problems):
             'title': b['title'] or '', 'author': author, 'series': s, 'year': year,
             'rating': min(5, max(0, round((rating.get(bid) or 0) / 2))),
             'formats': {'ebook'},
-            'isbn': ids.get('isbn', ''), 'asin': ids.get('amazon') or ids.get('asin') or ids.get('mobi-asin') or '',
+            # A Kindle ASIN (Calibre's "amazon" identifier) belongs to the ebook.
+            'ids': {'ebook': {k: v for k, v in (('isbn', clean_isbn(ids.get('isbn'))),
+                                                ('asin', clean_asin(ids.get('amazon') or ids.get('asin') or ids.get('mobi-asin'))))
+                              if v}},
             'files': sorted(f'{_rel(rel, root)} [{f}]' for f in formats.get(bid, ['?'])),
             'where': f'calibre:{lib.name}#{bid}',
         })
@@ -275,7 +307,7 @@ def read_calibre(lib, root, problems):
 # ─── Ebooks: loose files ───────────────────────────────────────────────────
 
 def epub_meta(path):
-    """(title, author) from an epub's own metadata, or ('', '')."""
+    """(title, author, isbn) from an epub's own metadata, or ('', '', '')."""
     try:
         with zipfile.ZipFile(path) as z:
             container = ET.fromstring(z.read('META-INF/container.xml'))
@@ -283,9 +315,19 @@ def epub_meta(path):
             opf = ET.fromstring(z.read(opf_path))
         title = next((e.text for e in opf.iter() if e.tag.endswith('}title') and e.text), '')
         author = ' & '.join(e.text.strip() for e in opf.iter() if e.tag.endswith('}creator') and e.text)
-        return title.strip(), author
+        isbn = ''
+        for e in opf.iter():
+            if not e.tag.endswith('}identifier') or not e.text:
+                continue
+            scheme = ' '.join(str(v) for k, v in e.attrib.items() if k.endswith('scheme')).lower()
+            t = e.text.strip()
+            if 'isbn' in scheme or t.lower().startswith('urn:isbn:') or re.fullmatch(r'[\d\s-]{9,16}[\dXx]', t):
+                isbn = clean_isbn(t.split(':')[-1])
+                if isbn:
+                    break
+        return title.strip(), author, isbn
     except Exception:
-        return '', ''
+        return '', '', ''
 
 
 def name_parts(stem, folder_author=''):
@@ -324,13 +366,14 @@ def scan_loose_ebooks(ebooks, skip_dirs, root):
         folder_author = rel[0] if rel else ''
         title, author, sure = name_parts(files[0].stem, folder_author)
         epub = next((f for f in files if f.suffix.lower() == '.epub'), None)
+        isbn = ''
         if epub:
-            t, a = epub_meta(epub)
+            t, a, isbn = epub_meta(epub)
             title, author = t or title, a or author
             sure = sure or bool(t and a)
         out.append({
             'title': title, 'author': author, 'series': '', 'year': '', 'rating': 0,
-            'formats': {'ebook'}, 'isbn': '', 'asin': '',
+            'formats': {'ebook'}, 'ids': {'ebook': {'isbn': isbn}} if isbn else {},
             'files': [_rel(f, root) for f in files], 'where': 'file:' + _rel(d, root),
             'unsure': not sure,
         })
@@ -402,6 +445,9 @@ def scan_audiobooks(audiobooks, root):
         if audio:
             b['formats'].add('audio')
             b['files'].append(f'{_rel(d, root)}/ ({len(audio)} audio)')
+        if 'metadata.json' in filenames and d == book_dir:
+            # Audiobookshelf's "Store metadata with item" copy.
+            apply_abs_meta(b, read_abs_meta(d / 'metadata.json'))
         for f in ebook:
             b['formats'].add('ebook')
             b['files'].append(_rel(d / f, root))
@@ -409,9 +455,62 @@ def scan_audiobooks(audiobooks, root):
 
 
 def _audio_book(title, author, series, year, narrator, asin, root, where):
-    return {'title': title, 'author': author, 'series': series, 'year': year, 'rating': 0,
-            'narrator': narrator, 'asin': asin, 'isbn': '', 'formats': set(), 'files': [],
-            'where': 'audio:' + _rel(where, root)}
+    b = {'title': title, 'author': author, 'series': series, 'year': year, 'rating': 0,
+         'narrator': narrator, 'formats': set(), 'files': [], 'where': 'audio:' + _rel(where, root)}
+    add_ids(b, 'audio', asin=asin)
+    return b
+
+
+def read_abs_meta(path):
+    """Title, authors, narrators, ISBN and ASIN from one Audiobookshelf metadata.json, or None."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    m = data.get('metadata', data) if isinstance(data, dict) else None
+    if not isinstance(m, dict):
+        return None
+
+    def names(v):
+        if isinstance(v, list):
+            return ', '.join(str(x.get('name') if isinstance(x, dict) else x).strip() for x in v if x)
+        return str(v or '').strip()
+    return {'title': str(m.get('title') or '').strip(),
+            'author': names(m.get('authors') or m.get('authorName')),
+            'narrator': names(m.get('narrators') or m.get('narratorName')),
+            'isbn': m.get('isbn') or '', 'asin': m.get('asin') or ''}
+
+
+def apply_abs_meta(b, meta):
+    if not meta:
+        return
+    add_ids(b, 'audio', isbn=meta['isbn'], asin=meta['asin'])
+    if meta['narrator'] and not b.get('narrator'):
+        b['narrator'] = meta['narrator']
+
+
+def enrich_from_abs(books, metadata_dir):
+    """
+    Fills ISBN, ASIN and narrator for audiobooks from Audiobookshelf's own
+    metadata folder (<metadata>/items/<id>/metadata.json), matched by title
+    and author: that folder does not say which files an item is.
+    """
+    items = Path(metadata_dir) / 'items'
+    if not items.is_dir():
+        return 0
+    idx, n = BookIndex(), 0
+    for mf in sorted(items.glob('*/metadata.json')):
+        meta = read_abs_meta(mf)
+        if meta and meta['title']:
+            idx.add(meta, book_ids(meta), meta['title'], meta['author'])
+    for b in books:
+        if 'audio' in b['formats']:
+            meta = idx.find(book_ids(b), b['title'], b['author'])
+            if meta:
+                apply_abs_meta(b, meta)
+                n += 1
+    return n
 
 
 # ─── Films and shows ───────────────────────────────────────────────────────
@@ -559,7 +658,8 @@ def merge_scanned_books(found):
         ids = book_ids(b)
         hit = idx.find(ids, b['title'], b['author'])
         if hit is None:
-            hit = {**b, 'formats': set(b['formats']), 'files': list(b['files']), 'wheres': [(b['where'], set(b['formats']))]}
+            hit = {**b, 'formats': set(b['formats']), 'files': list(b['files']), 'wheres': [(b['where'], set(b['formats']))],
+                   'ids': {f: dict(v) for f, v in (b.get('ids') or {}).items()}}
             merged.append(hit)
         else:
             same = [w for w, f in hit['wheres'] if f & b['formats']]
@@ -568,9 +668,11 @@ def merge_scanned_books(found):
             hit['formats'] |= b['formats']
             hit['files'] += b['files']
             hit['wheres'].append((b['where'], set(b['formats'])))
-            for k in ('author', 'series', 'year', 'isbn', 'asin', 'narrator'):
+            for k in ('author', 'series', 'year', 'narrator'):
                 if not hit.get(k) and b.get(k):
                     hit[k] = b[k]
+            for fmt, got in (b.get('ids') or {}).items():
+                add_ids(hit, fmt, got.get('isbn', ''), got.get('asin', ''))
             hit['rating'] = hit.get('rating') or b.get('rating', 0)
         idx.add(hit, ids | book_ids(hit), b['title'], b['author'] or hit['author'])
     return merged, dups
@@ -580,18 +682,14 @@ def compare_books(scanned, app_books, new_id):
     idx = BookIndex()
     for b in app_books:
         idx.add(b, book_ids(b), b.get('title', ''), b.get('author', ''))
-    new, add_copies, matched, review = [], [], set(), []
+    new, add_copies, matched, review, add_ids_rows = [], [], set(), [], []
     for s in scanned:
         hit = idx.find(book_ids(s), s['title'], s['author'])
         if hit is None:
             copies = []
             for fmt in ('ebook', 'audio'):
                 if fmt in s['formats']:
-                    c = {'format': fmt}
-                    if fmt == 'ebook' and s.get('isbn'):
-                        c['isbn'] = s['isbn']
-                    if s.get('asin') and (fmt == 'audio' or 'audio' not in s['formats']):
-                        c['asin'] = s['asin']
+                    c = {'format': fmt, **(s.get('ids') or {}).get(fmt, {})}
                     if fmt == 'audio' and s.get('narrator'):
                         c['narrator'] = s['narrator']
                     copies.append(c)
@@ -608,7 +706,17 @@ def compare_books(scanned, app_books, new_id):
         missing = sorted(s['formats'] - app_book_formats(hit))
         if missing:
             add_copies.append({'id': hit.get('id'), 'title': hit.get('title'), 'author': hit.get('author'),
-                               'add': missing, 'files': s['files']})
+                               'add': missing, 'ids': {f: v for f, v in (s.get('ids') or {}).items() if f in missing and v},
+                               'files': s['files']})
+        # Identifiers the server knows for a copy the app holds without them.
+        for fmt, ids in (s.get('ids') or {}).items():
+            held = hit['copies'] if isinstance(hit.get('copies'), list) else \
+                [{'format': f, 'isbn': hit.get('isbn'), 'asin': hit.get('asin')} for f in app_book_formats(hit)]
+            copies = [c for c in held if isinstance(c, dict) and str(c.get('format')).lower() == fmt]
+            lack = {k: v for k, v in ids.items() if v and not any(c.get(k) for c in copies)}
+            if copies and lack:
+                add_ids_rows.append({'id': hit.get('id'), 'title': hit.get('title'), 'author': hit.get('author'),
+                                     'format': fmt, **lack})
     not_found = []
     for b in app_books:
         if id(b) in matched:
@@ -616,7 +724,7 @@ def compare_books(scanned, app_books, new_id):
         held = sorted(app_book_formats(b) & {'ebook', 'audio'})
         if held:
             not_found.append({'id': b.get('id'), 'title': b.get('title'), 'author': b.get('author'), 'recordedAs': held})
-    return new, add_copies, not_found, review
+    return new, add_copies, not_found, review, add_ids_rows
 
 
 def compare_media(scanned, app_media, new_id, copy_format):
@@ -647,6 +755,9 @@ def compare_media(scanned, app_media, new_id, copy_format):
     return new, add_seasons, not_found
 
 
+AUTO_ABS_METADATA = '/mnt/docker-data/audiobookshelf/metadata'
+
+
 # ─── Main ──────────────────────────────────────────────────────────────────
 
 def main():
@@ -661,6 +772,9 @@ def main():
     ap.add_argument('--books', metavar='PATH', help="The app's Books export (or the data repo's books.json)")
     ap.add_argument('--media', metavar='PATH', help="The app's Movies & TV export (or the data repo's media.json)")
     ap.add_argument('--out', metavar='DIR', default='scan-results', help='Where to write the results (default ./scan-results)')
+    ap.add_argument('--abs-metadata', metavar='DIR', default=AUTO_ABS_METADATA,
+                    help="Audiobookshelf's metadata folder, read for audiobooks' ISBN, ASIN and narrator "
+                         f'(default {AUTO_ABS_METADATA}, when it exists; "none" to skip)')
     ap.add_argument('--media-copy-format', default='digital', choices=['digital', 'bluray', 'dvd', 'streaming'],
                     help='The copy a new film or show gets (default digital)')
     args = ap.parse_args()
@@ -717,6 +831,9 @@ def main():
     if 'audiobooks' in folders:
         got = scan_audiobooks(folders['audiobooks'], root)
         print(f'[audiobooks] {len(got)} books', file=sys.stderr)
+        if args.abs_metadata.lower() != 'none' and Path(args.abs_metadata, 'items').is_dir():
+            n = enrich_from_abs(got, args.abs_metadata)
+            print(f'[audiobooks] {n} found in Audiobookshelf metadata ({args.abs_metadata})', file=sys.stderr)
         found += got
     scanned_books, dups = merge_scanned_books(found)
 
@@ -730,7 +847,8 @@ def main():
 
     books_on = bool({'ebooks', 'audiobooks'} & set(folders))
     video_on = bool({'movies', 'shows'} & set(folders))
-    new_books, add_copies, books_missing, review = compare_books(scanned_books, app_books, new_id) if books_on else ([], [], [], [])
+    new_books, add_copies, books_missing, review, add_ids_rows = \
+        compare_books(scanned_books, app_books, new_id) if books_on else ([], [], [], [], [])
     new_media, add_seasons, media_missing = compare_media(videos, app_media, new_id, args.media_copy_format) if video_on else ([], [], [])
     # A film or show folder missing from only one side when the other folder was skipped is not news.
     media_missing = [m for m in media_missing if ('movies' if m['type'] == 'movie' else 'shows') in folders]
@@ -742,7 +860,7 @@ def main():
                    'booksInApp': len(app_books), 'mediaInApp': len(app_media),
                    'newBooks': len(new_books), 'newMedia': len(new_media)},
         'newBooks': new_books, 'newMedia': new_media,
-        'bookCopiesToAdd': add_copies, 'seasonsToAdd': add_seasons,
+        'bookCopiesToAdd': add_copies, 'identifiersToAdd': add_ids_rows, 'seasonsToAdd': add_seasons,
         'booksNotOnServer': books_missing if args.books else [],
         'mediaNotOnServer': media_missing if args.media else [],
         'duplicatesOnDisk': dups, 'needsALook': review, 'problems': problems,
@@ -787,8 +905,12 @@ def render_text(r, have_books, have_media):
     section('New films and shows, to import from new-media.json', r['newMedia'],
             lambda m: f'{m["title"]}{" (" + m["year"] + ")" if m.get("year") else ""}  [{m["type"]}'
                       f'{", seasons " + compress(m["copies"][0]["seasons"]) if m["copies"][0].get("seasons") else ""}]')
+    idtxt = lambda d: ', '.join(f'{k.upper()} {v}' for k, v in d.items() if k in ('isbn', 'asin') and v)
     section('Copies to add by hand (book is in the app, this format is not)', r['bookCopiesToAdd'],
-            lambda b: f'{by(b)}: add {" and ".join(b["add"])}')
+            lambda b: f'{by(b)}: add ' + ' and '.join(
+                f + (f' ({idtxt(b["ids"][f])})' if b['ids'].get(f) else '') for f in b['add']))
+    section('ISBN / ASIN to add by hand (the copy is in the app without it)', r['identifiersToAdd'],
+            lambda b: f'{by(b)} [{b["format"]}]: {idtxt(b)}')
     section('Seasons to add by hand', r['seasonsToAdd'],
             lambda m: f'{m["title"]}: seasons {compress(m["addSeasons"])}')
     if have_books:

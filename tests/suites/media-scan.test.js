@@ -28,10 +28,15 @@ const J = JSON.stringify;
     J(Object.keys(NB)));
   check('a Calibre book keeps its series number, year and ISBN, as an ebook copy',
     NB['The Way of Kings'].series === 'The Stormlight Archive #1' && NB['The Way of Kings'].year === '2010' &&
-    J(NB['The Way of Kings'].copies) === J([{ format: 'ebook', isbn: '978-0-7653-2635-5' }]), J(NB['The Way of Kings']));
+    J(NB['The Way of Kings'].copies) === J([{ format: 'ebook', isbn: '9780765326355', asin: 'B003P2WO5E' }]), J(NB['The Way of Kings']));
   check('a mobi and an epub with one name are one book with one ebook copy',
     J(NB['Ex-Heroes'].copies) === J([{ format: 'ebook' }]) && NB['Ex-Heroes'].author === 'Peter Clines', J(NB['Ex-Heroes']));
   check('an epub with a meaningless file name is read by its own metadata', NB['The Martian'] && NB['The Martian'].author === 'Andy Weir');
+  check("a loose epub's ISBN comes from its own metadata", J(NB['The Martian'].copies) === J([{ format: 'ebook', isbn: '9780553418026' }]), J(NB['The Martian']));
+  check("an audiobook's ISBN, ASIN and narrator come from Audiobookshelf's metadata.json beside it, on the audio copy only",
+    J(NB['Project Hail Mary'].copies) === J([{ format: 'ebook' }, { format: 'audio', isbn: '9780593135228', asin: 'B08G9PRS1K', narrator: 'Ray Porter' }]), J(NB['Project Hail Mary']));
+  check("…or from Audiobookshelf's metadata folder, matched by title and author",
+    J(NB.Artemis.copies) === J([{ format: 'audio', isbn: '9781524779520', asin: 'B0728ZY6X4', narrator: 'Rosario Dawson' }]), J(NB.Artemis));
   check('Vol. 1 and Vol. 2 stay two books', NB['One-Punch Man, Vol. 1'].series === 'One-Punch Man #1' && NB['One-Punch Man, Vol. 2'].series === 'One-Punch Man #2');
   check('an audiobook in CD1 / CD2 folders with an epub beside it is one book, both copies',
     J(NB['Project Hail Mary'].copies.map(c => c.format)) === J(['ebook', 'audio']), J(NB['Project Hail Mary']));
@@ -49,7 +54,10 @@ const J = JSON.stringify;
   check('extras and samples are not films', !Object.keys(NM).some(t => /making|sample/i.test(t)));
 
   check('a copy to add: Dune is in the app as audio and print, the server has the ebook (author as "Herbert, Frank")',
-    J(R.bookCopiesToAdd.map(b => [b.id, b.add])) === J([[100, ['ebook']]]), J(R.bookCopiesToAdd));
+    J(R.bookCopiesToAdd.map(b => [b.id, b.add, b.ids])) === J([[100, ['ebook'], { ebook: { isbn: '9780441013593' } }]]), J(R.bookCopiesToAdd));
+  check("ISBN / ASIN to add: Dune's audio copy in the app has neither; Neuromancer's ebook lacks its ISBN; Words of Radiance has its ASIN",
+    J(R.identifiersToAdd.map(x => [x.id, x.format, x.isbn || '', x.asin || ''])) ===
+    J([[100, 'audio', '9781427201430', 'B002V1OF70'], [102, 'ebook', '0441569595', '']]), J(R.identifiersToAdd));
   check('seasons to add: the app records season 1, the server has 1–3 (specials ignored)',
     J(R.seasonsToAdd.map(m => [m.id, m.addSeasons])) === J([[201, [2, 3]]]), J(R.seasonsToAdd));
   check('not on the server: an ebook record, and a film — but not a print-only book',
