@@ -1,7 +1,7 @@
 // Anthologies (core.js normalizeStories, js/app/anthology.js): a book that
 // collects stories, each with its own author and series. The form's Stories
 // section (add, paste a list, reorder, remove), the card and detail sheet,
-// search, the Series view's list of a series's stories, the "Also in" line on
+// search, the Series view's list of a series's stories, the "Series stories in anthologies" line on
 // a book of that series, and merging two anthologies.
 const { launch, BASE, reporter } = require('../lib');
 const { check, finish, crash } = reporter();
@@ -91,11 +91,14 @@ const BOOKS = [
   await page.fill('#f-title', 'Plain Book'); await page.click('button[onclick="saveBook()"]'); await page.waitForTimeout(250);
   check('a book with no stories stores no field', !('stories' in await page.evaluate(() => books.find(b => b.title === 'Plain Book'))));
 
-  // ── 4. Series: the Series view and the book's "Also in" ────────────
+  // ── 4. Series: the Series view and the book's "Series stories in anthologies" ──
   const html = await page.evaluate(() => seriesStoriesHtml(seriesKey('Cosmere')));
   check('the Series view lists a series\'s stories in anthologies, naming the anthology', /3 stories in anthologies/.test(html) && /Firstborn/.test(html) && /Sixth of the Dusk/.test(html) && /Unfettered/.test(html), html);
   await page.evaluate(id => openDetail('books', id), B(3));
   check('a book in a series shows the anthologies with its series\' stories', /Eleventh Metal/.test(await page.locator('#detailBody').innerText()), await page.locator('#detailBody').innerText());
+  check('…under the label "Series stories in anthologies", not "Also in"', await page.evaluate(() =>
+    [...document.querySelectorAll('#detailBody dt')].map(d => d.textContent).includes('Series stories in anthologies') &&
+    ![...document.querySelectorAll('#detailBody dt')].some(d => d.textContent === 'Also in')));
   await page.click('#detailBody [data-detail="books:' + B(4) + '"]'); await page.waitForTimeout(250);
   check('…and tapping one opens that anthology', /Unfettered/.test(await page.locator('#detailBody .detail-title, #detailBody h2, #detailBody').first().innerText()));
   await page.evaluate(() => closeDetail());
