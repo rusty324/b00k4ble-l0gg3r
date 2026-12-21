@@ -1,0 +1,102 @@
+// scan_media.py: walks a media server's audiobooks, ebooks, movies and shows
+// folders, compares them with the app's exports, and writes what is new as
+// import files plus a report — without touching the media folders. Part 1
+// checks what it found (tests/py/media_scan.py builds the folders); part 2
+// imports its two files into the app, as you would.
+const { launch, BASE, REPO, reporter } = require('../lib');
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { check, finish, crash } = reporter();
+const J = JSON.stringify;
+
+(async () => {
+  // ── 1. The scan ───────────────────────────────────────────────────
+  const py = spawnSync('python3', ['-B', path.join(REPO, 'tests/py/media_scan.py')], { encoding: 'utf8' });
+  let r;
+  try { r = JSON.parse(py.stdout); } catch { check('the scan ran', false, (py.stdout + py.stderr).slice(0, 600)); process.exit(finish() ? 1 : 0); }
+  check('the scan succeeds', r.status === 0, r.stderr.slice(-400));
+  check('nothing under the media folder is created, changed or removed', r.unchanged === true);
+  check('the export it read is left as it was', r.books_export_unchanged === true);
+
+  const NB = Object.fromEntries(r['new-books.json'].items.map(b => [b.title, b]));
+  const NM = Object.fromEntries(r['new-media.json'].items.map(m => [m.title, m]));
+  const R = r['report.json'];
+  check('new books are only those the app lacks',
+    J(Object.keys(NB).sort()) === J(['Artemis', 'Ex-Heroes', 'One-Punch Man, Vol. 1', 'One-Punch Man, Vol. 2', 'Project Hail Mary', 'The Martian', 'The Way of Kings']),
+    J(Object.keys(NB)));
+  check('a Calibre book keeps its series number, year and ISBN, as an ebook copy',
+    NB['The Way of Kings'].series === 'The Stormlight Archive #1' && NB['The Way of Kings'].year === '2010' &&
+    J(NB['The Way of Kings'].copies) === J([{ format: 'ebook', isbn: '978-0-7653-2635-5' }]), J(NB['The Way of Kings']));
+  check('a mobi and an epub with one name are one book with one ebook copy',
+    J(NB['Ex-Heroes'].copies) === J([{ format: 'ebook' }]) && NB['Ex-Heroes'].author === 'Peter Clines', J(NB['Ex-Heroes']));
+  check('an epub with a meaningless file name is read by its own metadata', NB['The Martian'] && NB['The Martian'].author === 'Andy Weir');
+  check('Vol. 1 and Vol. 2 stay two books', NB['One-Punch Man, Vol. 1'].series === 'One-Punch Man #1' && NB['One-Punch Man, Vol. 2'].series === 'One-Punch Man #2');
+  check('an audiobook in CD1 / CD2 folders with an epub beside it is one book, both copies',
+    J(NB['Project Hail Mary'].copies.map(c => c.format)) === J(['ebook', 'audio']), J(NB['Project Hail Mary']));
+  check('a single-file audiobook in its author folder is a book', NB.Artemis && NB.Artemis.author === 'Andy Weir' && NB.Artemis.copies[0].format === 'audio');
+  check('a book in the app matched by its ASIN is not new, though its title is spelt otherwise', !NB['Words of Radiance']);
+  check('new records are wanted, unrated, with unique ids above every existing one',
+    r['new-books.json'].items.concat(r['new-media.json'].items).every(x => x.status === 'want' && x.id > 203) &&
+    new Set(r['new-books.json'].items.concat(r['new-media.json'].items).map(x => x.id)).size === 10);
+
+  check('new films and shows: a release-name file, a title with a year in it, a show and its seasons',
+    J(Object.keys(NM).sort()) === J(['Alien', 'Blade Runner 2049', 'Severance']) && NM.Alien.year === '1979' &&
+    NM['Blade Runner 2049'].year === '2017' && J(NM.Severance.copies) === J([{ format: 'digital', seasons: [1] }]), J(NM));
+  check('a film matched by TMDb id, one by title and year (Disc 1 / Disc 2 is one film), and a show by title, are not new',
+    !NM['The Matrix'] && !NM.Heat && !NM.HEAT && !NM['The Expanse']);
+  check('extras and samples are not films', !Object.keys(NM).some(t => /making|sample/i.test(t)));
+
+  check('a copy to add: Dune is in the app as audio and print, the server has the ebook (author as "Herbert, Frank")',
+    J(R.bookCopiesToAdd.map(b => [b.id, b.add])) === J([[100, ['ebook']]]), J(R.bookCopiesToAdd));
+  check('seasons to add: the app records season 1, the server has 1–3 (specials ignored)',
+    J(R.seasonsToAdd.map(m => [m.id, m.addSeasons])) === J([[201, [2, 3]]]), J(R.seasonsToAdd));
+  check('not on the server: an ebook record, and a film — but not a print-only book',
+    J(R.booksNotOnServer.map(b => b.id)) === J([103]) && J(R.mediaNotOnServer.map(m => m.id)) === J([203]), J([R.booksNotOnServer, R.mediaNotOnServer]));
+  check('the same book in two Calibre entries is a duplicate on disk',
+    R.duplicatesOnDisk.length === 1 && R.duplicatesOnDisk[0].title === 'Dune' && R.duplicatesOnDisk[0].in.length === 2, J(R.duplicatesOnDisk));
+  check('a Calibre entry with no files is reported, not imported', R.problems.some(p => /Empty Entry/.test(p)) && !NB['Empty Entry']);
+  check('a guessed author is flagged for a look', R.needsALook.some(x => x.title === 'Ex-Heroes'), J(R.needsALook));
+  check('the readable report says the same', /New books, to import from new-books\.json \(7\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
+  check('it will not write inside a media folder', r.inside_status !== 0 && r.inside_written === false);
+  check('with no exports, every book found is new; skipped folders give no films',
+    r.bare_status === 0 && r.bare_books.length === 10 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
+
+  // ── 2. Importing the results into the app ─────────────────────────
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mscan-'));
+  const booksFile = path.join(dir, 'new-books.json'), mediaFile = path.join(dir, 'new-media.json');
+  fs.writeFileSync(booksFile, J(r['new-books.json'])); fs.writeFileSync(mediaFile, J(r['new-media.json']));
+
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx.route('**/fonts.g**', x => x.abort()); await ctx.route('**/data/*.json', x => x.abort());
+  await ctx.route('**/api.github.com/**', x => x.abort());
+  const page = await ctx.newPage(); const errors = [], dialogs = [];
+  page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('s')) return; sessionStorage.setItem('s', '1');
+    for (const k of ['myLibrary', 'mediaLibrary', 'videoGames', 'bookWishlist']) localStorage.setItem(k, '[]');
+    localStorage.setItem('activeTab', 'books');
+  });
+  await page.goto(BASE + '/index.html'); await page.waitForTimeout(600);
+  await page.setInputFiles('#importFile', booksFile); await page.waitForTimeout(500);
+  await page.evaluate(() => switchTab('media')); await page.waitForTimeout(200);
+  await page.setInputFiles('#importFile', mediaFile); await page.waitForTimeout(500);
+  const got = await page.evaluate(() => ({
+    books: books.map(b => ({ t: b.title, f: formatsOf(b), s: b.series, isbn: (b.copies || []).map(c => c.isbn).filter(Boolean) })),
+    media: mediaLibrary.map(m => ({ t: m.title, type: m.type, f: formatsOf(m), seasons: m.seasons || [] })),
+  }));
+  check('the app imports every new book', got.books.length === 7, J(dialogs));
+  const wok = got.books.find(b => b.t === 'The Way of Kings') || {};
+  check('…with its copies, series and ISBN as the scan wrote them',
+    J(wok.f) === J(['ebook']) && wok.s === 'The Stormlight Archive #1' && J(wok.isbn) === J(['9780765326355']), J(wok));
+  check('…and both copies of a book on the server twice over', J((got.books.find(b => b.t === 'Project Hail Mary') || {}).f) === J(['ebook', 'audio']));
+  const sev = got.media.find(m => m.t === 'Severance') || {};
+  check('the app imports every new film and show, a show with its seasons',
+    got.media.length === 3 && sev.type === 'tv' && J(sev.f) === J(['digital']) && J(sev.seasons) === J([1]), J(got.media));
+  check('no script errors', errors.length === 0, errors.join(' | '));
+  await browser.close();
+
+  process.exit(finish() ? 1 : 0);
+})().catch(crash);
