@@ -283,7 +283,7 @@ function saveSeriesEditor() {
     const next = { ...r, series, subseries };
     // Ignored gaps belong to a series (books): moving to another drops them,
     // and so do its places in that series' reading orders.
-    if (kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r)) Object.assign(next, { ignoredGaps: [], chronoOrder: null, customOrder: null });
+    if (kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r)) Object.assign(next, { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null });
     arr[i] = SERIES_NORMALIZE[kind](next);
     changed++;
   }

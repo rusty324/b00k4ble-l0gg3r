@@ -18,7 +18,7 @@ function setStories(stories) {
   _stories = (stories || []).map(st => {
     const sp = splitSeries(st.series);
     return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read,
-      was: sp.name, chronoOrder: st.chronoOrder, customOrder: st.customOrder };
+      was: sp.name, chronoOrder: st.chronoOrder, customOrder: st.customOrder, customOrders: st.customOrders };
   });
   const box = document.getElementById('f-stories-paste');
   if (box) { box.value = ''; box.hidden = true; }
@@ -43,7 +43,7 @@ function storiesForSave() {
     // Its places in reading orders stay while it stays in the same series.
     const keep = st.was && seriesKey(st.was) === seriesKey(name);
     return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read,
-      ...(keep ? { chronoOrder: st.chronoOrder, customOrder: st.customOrder } : {}) };
+      ...(keep ? { chronoOrder: st.chronoOrder, customOrder: st.customOrder, customOrders: st.customOrders } : {}) };
   }));
 }
 

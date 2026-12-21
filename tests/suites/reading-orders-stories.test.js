@@ -1,7 +1,7 @@
 // Stories from anthologies in a series' arranged reading orders
 // (js/app/reading-orders.js): a story of the series is added to the
 // Chronological or Custom order in the arranger, takes its place among the
-// books, and keeps it on the story itself (`customOrder` in the anthology's
+// books, and keeps it on the story itself (`customOrders` in the anthology's
 // stories). Unadded stories stay out of the order; editing the anthology keeps
 // a story's place unless its series changes; arranging does not push the
 // anthology up "Recently updated".
@@ -79,7 +79,7 @@ const ID = Object.fromEntries(BOOKS.map(b => [b.title, b.id]));
   check('the next to read skips read books and read stories', await block.locator('.order-row.is-next .order-title').innerText() === 'Two');
   const st = await storedStories();
   check('a story\'s place is kept on the story; the unadded one has none',
-    st[0].customOrder === 1 && st[1].customOrder === 4 && !('customOrder' in st[2]) && !('chronoOrder' in st[0]), J(st));
+    st[0].customOrders?.Custom === 1 && st[1].customOrders?.Custom === 4 && !('customOrders' in st[2]) && !('chronoOrder' in st[0]), J(st));
   check('arranging does not move the anthology up "Recently updated"', await recentAt());
   await block.locator('.order-row.is-story .order-title', { hasText: 'Interlude' }).click(); await page.waitForTimeout(200);
   check('tapping a story opens its anthology', /Tales/.test(await page.locator('#detailBody').innerText()));
@@ -91,15 +91,15 @@ const ID = Object.fromEntries(BOOKS.map(b => [b.title, b.id]));
   await page.fill('#f-stories .story-row:nth-child(2) [data-field="name"]', 'Other');
   await page.click('button[onclick="saveBook()"]'); await page.waitForTimeout(250);
   const st2 = await storedStories();
-  check('editing the anthology keeps a story\'s place; a story moved to another series leaves it', st2[0].customOrder === 1 && !('customOrder' in st2[1]), J(st2));
+  check('editing the anthology keeps a story\'s place; a story moved to another series leaves it', st2[0].customOrders?.Custom === 1 && !('customOrders' in st2[1]), J(st2));
   await page.waitForTimeout(200);
   if (!await block.locator('.order-list').count()) { await block.locator('.series-chev').click(); await page.waitForTimeout(150); }
   check('…and the order follows', J(await titles()) === J(['Prelude (revised)', 'One', 'Two', 'Three', 'Four']), J(await titles()));
 
   // Clear takes stories out too.
   await block.locator('.order-arrange').click(); await page.waitForTimeout(150);
-  await page.click('#orderModal button:has-text("Clear")'); await page.waitForTimeout(250);
-  check('Clear takes the stories\' places too', !('customOrder' in (await storedStories())[0]));
+  await page.click('#orderModal button:has-text("Delete order")'); await page.waitForTimeout(250);
+  check('Clear takes the stories\' places too', !('customOrders' in (await storedStories())[0]));
 
   // The model: a place needs a series.
   const m = await page.evaluate(() => normalizeStories([{ title: 'A', customOrder: 3 }, { title: 'B', series: 'S', chronoOrder: '2', customOrder: -1 }]));

@@ -219,7 +219,7 @@ function saveBook() {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
       books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, subtitle, year, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
-        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null }) });
+        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null }) });
     }
   } else {
     books.push(normalizeBook({ id: newId(), title, subtitle, year, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));

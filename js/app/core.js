@@ -477,7 +477,11 @@ function normalizeStories(raw) {
     if (s.read === true) story.read = true;
     // Its place in its series' arranged reading orders (reading-orders.js),
     // as a book holds one: only while it is in a series.
-    if (series) for (const k of ['chronoOrder', 'customOrder']) { const n = Number(s[k]); if (s[k] != null && s[k] !== '' && Number.isFinite(n) && n > 0) story[k] = n; }
+    if (series) {
+      for (const k of ['chronoOrder', 'customOrder']) { const n = Number(s[k]); if (s[k] != null && s[k] !== '' && Number.isFinite(n) && n > 0) story[k] = n; }
+      const named = normalizeCustomOrders(s.customOrders);
+      if (named) story.customOrders = named;
+    }
     out.push(story);
   }
   return out;
@@ -1016,7 +1020,23 @@ const bookAsins = b => dupMemoized('asin', b, () => new Set([...(b.copies || [])
 // The arranged reading orders a book can hold a place in, one field each so
 // two devices arranging different orders never overwrite each other (per-field
 // sync stamps). Publication order is worked out, never stored.
-const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder'];
+// `customOrders` holds a place in each named custom order, { name: place };
+// `customOrder` is the one place a book held before orders had names (the
+// order "Custom"), read until the arranger next writes the book.
+const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder', 'customOrders'];
+
+// { name: place } with tidy names and positive places, keys sorted (sync
+// compares a field as JSON) -> null when none.
+function normalizeCustomOrders(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [k, p] of Object.entries(v)) {
+    const name = seriesText(k).slice(0, 60), n = Number(p);
+    if (name && p != null && p !== '' && Number.isFinite(n) && n > 0) out[name] = n;
+  }
+  const keys = Object.keys(out).sort();
+  return keys.length ? Object.fromEntries(keys.map(k => [k, out[k]])) : null;
+}
 
 function normalizeBook(b) {
   const author = Array.isArray(b.author)
@@ -1085,10 +1105,12 @@ function normalizeBook(b) {
   if (ignoredGaps.length) book.ignoredGaps = ignoredGaps; else delete book.ignoredGaps;
   // A book's place in its series' arranged reading orders (js/app/reading-orders.js):
   // only while it is in a series, only a positive number.
-  for (const k of READING_ORDER_FIELDS) {
+  for (const k of ['chronoOrder', 'customOrder']) {
     const n = Number(b[k]);
     if (series && b[k] != null && b[k] !== '' && Number.isFinite(n) && n > 0) book[k] = n; else delete book[k];
   }
+  const named = series ? normalizeCustomOrders(b.customOrders) : null;
+  if (named) book.customOrders = named; else delete book.customOrders;
   return book;
 }
 

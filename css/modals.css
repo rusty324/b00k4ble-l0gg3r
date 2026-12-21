@@ -666,6 +666,9 @@ img.vol-row-tile { object-fit: cover; }
 .order-num:hover { background: var(--amber-50, rgba(180,83,9,.08)); }
 .order-num-input { flex: none; width: 2.6em !important; padding: 2px 2px !important; font-size: 14px !important; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .order-num-input { font-size: 16px !important; } }
+.order-name-row { margin: 0.25rem 0 0.75rem; }
+.order-name-row input { max-width: 22rem; }
+.order-name-error { margin-top: 0.3rem; font-size: 13px; color: var(--coral-600); }
 .order-stories-head { margin: 1rem 0 0.4rem; font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .order-stories { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .order-stories li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--border, #ccc); border-radius: 10px; }
