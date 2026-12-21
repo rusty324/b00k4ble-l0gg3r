@@ -94,9 +94,9 @@ async function open(browser, viewport, mobile, list = BOOKS) {
     page.on('dialog', d => d.accept());
     await page.locator('#orderModal .btn-primary', { hasText: 'Save' }).click(); await page.waitForTimeout(300);
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('myLibrary')));
-    const at = t => stored.find(b => b.id === ID[t]).customOrder;
+    const at = t => stored.find(b => b.id === ID[t]).customOrders?.Custom;
     check('Save stores the places', J(['Five', 'Two', 'Four', 'One', 'Three'].map(at)) === J([1, 3, 4, 5, 6]) &&
-      stored.find(b => b.id === ID.Tales).stories[0].customOrder === 2, J(stored.map(b => b.customOrder)));
+      stored.find(b => b.id === ID.Tales).stories[0].customOrders?.Custom === 2, J(stored.map(b => b.customOrders)));
     await block.locator('.order-arrange').click(); await page.waitForTimeout(150);
     asked = ''; page.removeAllListeners('dialog'); page.once('dialog', d => { asked = d.message(); d.accept(); });
     await page.mouse.click(5, 5); await page.waitForTimeout(150);

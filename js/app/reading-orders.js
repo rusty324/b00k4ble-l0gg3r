@@ -6,7 +6,8 @@
 //   Publication   — worked out: by each book's First published year (`year`),
 //                   then the series' own order; books with no year come last
 //   Chronological — arranged by hand, stored as each book's `chronoOrder`
-//   Custom        — arranged by hand, stored as each book's `customOrder`
+//   Custom        — arranged by hand, any number of them, each with a name;
+//                   stored in each book's `customOrders` as { name: place }
 //
 // Why on the books, one number each, and not a list on the series: the
 // library has no record for a series (it is a name the books share), and a
@@ -28,20 +29,66 @@
 // the anthology's stories quietly (state.js saveQuietly), so arranging does
 // not push anthologies up "Recently updated", as it does not push books.
 //
+// Custom orders have names, and a series can have any number of them. The
+// name is the key in each book's (and story's) `customOrders`, so an order is
+// simply the name its books share, with nothing to sync but the books: the
+// series' orders are the names found on its books, and an order with no places
+// left is gone. Renaming rewrites the key on every book of the series. Before
+// names, a book held one `customOrder` number: that is read as its place in
+// the order named "Custom", and moved into `customOrders` when the book is
+// next written by the arranger. Cost of the one-field design: two devices
+// arranging two different orders of the same series at the same moment, the
+// later save wins for each book's places in both.
+//
 // Which order a series is showing is this device's choice (localStorage),
-// not synced: it is a way of looking, not data.
+// not synced: it is a way of looking, not data. An order is named by a mode
+// string: 'series', 'pub', 'chrono', or 'custom:<name>'.
 
-const ORDER_MODES = [['series', 'Series'], ['pub', 'Publication'], ['chrono', 'Chronological'], ['custom', 'Custom']];
-const ORDER_FIELD = { chrono: 'chronoOrder', custom: 'customOrder' };
-const ORDER_NAME = { pub: 'publication order', chrono: 'chronological order', custom: 'custom order' };
+const ORDER_MODES = [['series', 'Series'], ['pub', 'Publication'], ['chrono', 'Chronological']];
+const DEFAULT_CUSTOM = 'Custom';
 const ORDER_PREF = 'readingOrders';
+const ORDER_NAME_MAX = 60;
+const isCustom = m => typeof m === 'string' && m.startsWith('custom:');
+const customName = m => m.slice(7);
+const customMode = name => 'custom:' + name;
+const orderLabel = m => m === 'pub' ? 'publication order' : m === 'chrono' ? 'chronological order' : `custom order “${customName(m)}”`;
+
+// A book's or story's places in its custom orders, by name: `customOrders`,
+// and the place a pre-names `customOrder` gave it, as the order "Custom".
+function customPlaces(r) {
+  const out = {};
+  if (Number(r.customOrder) > 0) out[DEFAULT_CUSTOM] = Number(r.customOrder);
+  for (const [k, v] of Object.entries(r.customOrders || {})) if (Number(v) > 0) out[k] = Number(v);
+  return out;
+}
+// Its place in an arranged order, or 0.
+function placeIn(r, mode) {
+  const v = mode === 'chrono' ? Number(r.chronoOrder) : isCustom(mode) ? customPlaces(r)[customName(mode)] : 0;
+  return v > 0 ? v : 0;
+}
+// The names of a series' custom orders, as its books and stories hold them.
+function realCustomNames(key) {
+  const names = new Set();
+  for (const b of seriesBooksOf(key)) Object.keys(customPlaces(b)).forEach(n => names.add(n));
+  for (const h of storiesOfSeries(key)) Object.keys(customPlaces(h.story)).forEach(n => names.add(n));
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+// …and the one to offer when there are none yet.
+function customOrderNames(key) {
+  const names = realCustomNames(key);
+  return names.length ? names : [DEFAULT_CUSTOM];
+}
 
 function readOrderPrefs() {
   try { const v = JSON.parse(localStorage.getItem(ORDER_PREF)); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 function orderModeOf(key) {
   const m = readOrderPrefs()[key];
-  return ORDER_MODES.some(([v]) => v === m) ? m : 'series';
+  if (ORDER_MODES.some(([v]) => v === m)) return m;
+  if (m !== 'custom' && !isCustom(m)) return 'series';
+  // A custom order since renamed or deleted (here or on another device): the first one.
+  const names = customOrderNames(key);
+  return customMode(isCustom(m) && names.includes(customName(m)) ? customName(m) : names[0]);
 }
 function setOrderMode(key, mode) {
   const p = readOrderPrefs();
@@ -95,7 +142,7 @@ const seriesStoryItems = key => storiesOfSeries(key).map(h => {
   const i = h.book.stories.indexOf(h.story);
   return { id: storyItemId(h.book, i), book: h.book, story: h.story, i, number: h.number };
 });
-const itemPlace = (it, f) => (it.story ? it.story[f] : it.book[f]) > 0 ? Number(it.story ? it.story[f] : it.book[f]) : 0;
+const itemPlace = (it, mode) => placeIn(it.story || it.book, mode);
 const itemDone = it => it.story ? !!it.story.read : it.book.status === 'read' || it.book.status === 'not-interested';
 // Books, and stories, a series has to put in an order.
 const orderCount = key => seriesBooksOf(key).length + storiesOfSeries(key).length;
@@ -103,8 +150,7 @@ const orderCount = key => seriesBooksOf(key).length + storiesOfSeries(key).lengt
 // -> { items, placed, extra }: the books and stories with a place, by their
 // places, then the books with none in publication order. placed = how many
 // had a place; extra = the series' stories not in this order.
-function arrangedOrder(key, mode) {
-  const f = ORDER_FIELD[mode];
+function arrangedOrder(key, f) {
   const pub = publicationOrder(seriesBooksOf(key)).map(bookItem);
   const stories = seriesStoryItems(key);
   const all = [...pub, ...stories];
@@ -127,9 +173,11 @@ function orderedBooks(key, mode) {
 function orderBarHtml(key) {
   if (orderCount(key) < 2) return '';
   const mode = orderModeOf(key);
+  const modes = [...ORDER_MODES, ...customOrderNames(key).map(n => [customMode(n), n])];
   return `<div class="order-bar" role="group" aria-label="Reading order">
       <span class="order-bar-label">Order</span>
-      ${ORDER_MODES.map(([v, l]) => `<button type="button" class="order-pick${v === mode ? ' on' : ''}" data-order-mode="${esc(key)}" data-mode="${v}" aria-pressed="${v === mode}">${l}</button>`).join('')}
+      ${modes.map(([v, l]) => `<button type="button" class="order-pick${v === mode ? ' on' : ''}" data-order-mode="${esc(key)}" data-mode="${esc(v)}" aria-pressed="${v === mode}">${esc(l)}</button>`).join('')}
+      <button type="button" class="order-pick order-new" data-order-new="${esc(key)}" aria-label="New custom order" title="New custom order">＋ New</button>
     </div>`;
 }
 
@@ -153,7 +201,7 @@ function orderListHtml(key) {
   if (mode === 'series' || orderCount(key) < 2) return '';
   const { items: list, placed, extra } = orderedItems(key, mode);
   const next = list.find(it => !itemDone(it));
-  const f = ORDER_FIELD[mode];
+  const f = mode;
   let hint = '';
   if (mode === 'pub') {
     const undated = list.filter(it => pubYear(it.book) === null).length;
@@ -161,7 +209,7 @@ function orderListHtml(key) {
       ? 'No book here has a First published year yet, so this follows the series numbers. Add the year when you edit a book.'
       : undated ? `${undated} book${undated === 1 ? ' has' : 's have'} no First published year, so ${undated === 1 ? 'it comes' : 'they come'} last.` : '';
   } else if (!placed) {
-    hint = `Not arranged yet, so this is publication order. Use Arrange to set the ${ORDER_NAME[mode]}.`;
+    hint = `Not arranged yet, so this is publication order. Use Arrange to set the ${orderLabel(mode)}.`;
   } else {
     const n = list.filter(it => !itemPlace(it, f)).length;
     if (n) hint = `${n} book${n === 1 ? ' was' : 's were'} added after you arranged this, so ${n === 1 ? 'it is' : 'they are'} at the end.`;
@@ -182,8 +230,8 @@ function orderListHtml(key) {
   }).join('');
   return `<div class="order-view" data-order-of="${esc(key)}">
       ${hint ? `<p class="order-hint">${esc(hint)}</p>` : ''}
-      <ol class="order-list" aria-label="${esc(ORDER_NAME[mode])}">${rows}</ol>
-      ${mode === 'pub' ? '' : `<button type="button" class="btn order-arrange" data-order-arrange="${esc(key)}" data-mode="${mode}">Arrange ${ORDER_NAME[mode]}</button>`}
+      <ol class="order-list" aria-label="${esc(orderLabel(mode))}">${rows}</ol>
+      ${mode === 'pub' ? '' : `<button type="button" class="btn order-arrange" data-order-arrange="${esc(key)}" data-mode="${esc(mode)}">Arrange ${esc(orderLabel(mode))}</button>`}
     </div>`;
 }
 
@@ -194,40 +242,68 @@ function repaintSeriesOrder(key) {
 }
 
 // ─── arranging ────────────────────────────────────────────────────────
-// _ord = { key, mode, name, rows: [id…] } — ids of books (numbers) and of
-// stories ("s:<book id>:<i>") in the order being arranged.
+// _ord = { key, mode, name, rows: [id…], start, fresh } — mode the order
+// being arranged; rows the ids of books (numbers) and of stories
+// ("s:<book id>:<i>") in it; start the rows and name it opened with; fresh
+// for a new custom order, which exists once it is saved.
 let _ord = null;
 
-function openOrderArranger(key, mode) {
-  if (!ORDER_FIELD[mode]) return;
+function openOrderArranger(key, mode, fresh = false) {
+  if (mode !== 'chrono' && !isCustom(mode)) return;
   if (orderCount(key) < 2) return;
   const list = seriesBooksOf(key);
   const name = seriesSpellings().get(key) || splitSeries(list[0]?.series).name || storySeriesName(key);
   const { items, placed } = arrangedOrder(key, mode);
-  _ord = { key, mode, name, rows: items.map(it => it.id), placed, start: JSON.stringify(items.map(it => it.id)) };
-  const title = mode === 'chrono' ? 'Chronological order' : 'Custom order';
+  const rows = items.map(it => it.id);
+  _ord = { key, mode, name, rows, placed, fresh, start: JSON.stringify([rows, fresh ? '' : mode]) };
+  const custom = isCustom(mode);
+  const title = mode === 'chrono' ? 'Chronological order' : fresh ? 'New custom order' : 'Custom order';
   document.getElementById('orderBody').innerHTML = `
     <div class="modal-title" id="orderTitle">${title}: ${esc(name)}</div>
+    ${custom ? `<div class="order-name-row">
+      <label for="orderName">Name of this order</label>
+      <input type="text" class="plain" id="orderName" maxlength="${ORDER_NAME_MAX}" autocomplete="off" value="${esc(customName(mode))}">
+      <div class="order-name-error" id="orderNameError" role="alert" hidden></div>
+    </div>` : ''}
     <p class="hint">Drag a book by its handle, use ↑ ↓ (⇈ ⇊ for the top and bottom), or tap its number and type a new one, to put it in its place. Only Save keeps it, and it is saved with your library, so every device gets it.</p>
     <ol class="sed-list" id="orderList"></ol>
     <div id="orderStories"></div>
     <div class="detail-actions order-actions">
       <button type="button" class="btn" onclick="ordFromPublication()">Start from publication order</button>
-      ${placed ? `<button type="button" class="btn btn-danger" onclick="ordClear()">Clear</button>` : ''}
+      ${placed ? `<button type="button" class="btn btn-danger" onclick="ordClear()">${custom ? 'Delete order' : 'Clear'}</button>` : ''}
       <span class="detail-spacer"></span>
       <button type="button" class="btn" onclick="leaveOrderArranger()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="saveOrderArranger()">Save</button>
     </div>`;
   ordPaint();
   document.getElementById('orderModal').classList.add('open');
-  document.querySelector('#orderList .sed-moves button:not([disabled])')?.focus();
+  if (fresh) document.getElementById('orderName')?.select();
+  (fresh ? document.getElementById('orderName') : document.querySelector('#orderList .sed-moves button:not([disabled])'))?.focus();
+}
+
+// The name typed for a custom order, tidied.
+const ordNameTyped = () => seriesText(document.getElementById('orderName')?.value || '').slice(0, ORDER_NAME_MAX);
+// A new custom order's first name: "Custom 2", "Custom 3"… one the series has not used.
+function freshCustomName(key) {
+  const taken = new Set(customOrderNames(key).map(textKey));
+  let n = 2;
+  while (taken.has(textKey(`${DEFAULT_CUSTOM} ${n}`))) n++;
+  return `${DEFAULT_CUSTOM} ${n}`;
+}
+function openNewCustomOrder(key) {
+  openOrderArranger(key, customMode(freshCustomName(key)), true);
 }
 
 // Only Save saves. Leaving any other way (Cancel, Escape, a tap outside)
 // with the order changed asks first, so a stray tap does not lose the work.
 function leaveOrderArranger() {
-  if (_ord && JSON.stringify(_ord.rows) !== _ord.start && !confirm('Leave without saving? Your changes to this order will be lost.')) return;
+  if (_ord && ordChanged() && !confirm('Leave without saving? Your changes to this order will be lost.')) return;
   closeOrderArranger();
+}
+
+function ordChanged() {
+  const named = isCustom(_ord.mode) ? customMode(ordNameTyped()) : _ord.mode;
+  return JSON.stringify([_ord.rows, _ord.fresh ? '' : named]) !== _ord.start;
 }
 
 function closeOrderArranger() {
@@ -363,31 +439,50 @@ function ordFromPublication() {
   ordPaint();
 }
 
+// A book's or story's `customOrders`, keys in order so the same places
+// always serialise the same way (sync compares fields as JSON); null if none.
+function customOrdersOf(places) {
+  const keys = Object.keys(places).sort();
+  return keys.length ? Object.fromEntries(keys.map(k => [k, places[k]])) : null;
+}
+
+// The fields of record r (a book or a story) for its place `want` (or none)
+// in the order being arranged, renamed to `to` for a custom order -> the
+// changed fields, or null if none change. A custom order write moves a
+// pre-names `customOrder` into `customOrders`.
+function placeFields(r, want, to) {
+  const { mode } = _ord;
+  if (mode === 'chrono') return (Number(r.chronoOrder) || null) === want ? null : { chronoOrder: want };
+  const now = customPlaces(r), next = { ...now };
+  delete next[customName(mode)];
+  if (want) next[to] = want;
+  if (JSON.stringify(customOrdersOf(now)) === JSON.stringify(customOrdersOf(next))) return null;
+  return { customOrders: customOrdersOf(next), customOrder: null };
+}
+
 // Writes a place for every book of the series and every story in the order
-// (1, 2, 3…), and none for the rest, or for all when clearing; only records
-// whose places changed are saved, so only they sync.
+// (1, 2, 3…), and none for the rest, or for all when clearing; under the name
+// `to` for a custom order; only records whose places changed are saved, so
+// only they sync.
 // -> { changed, hosts: ids of anthologies whose stories changed }
-function writeOrder(places) {
-  const { key, mode } = _ord;
-  const f = ORDER_FIELD[mode];
+function writeOrder(places, to) {
+  const { key } = _ord;
   let changed = 0;
   const hosts = [];
   for (let i = 0; i < books.length; i++) {
     const b = books[i];
-    const next = {};
-    if (seriesKey(splitSeries(b.series).name) === key) {
-      const want = places.get(b.id) || null;
-      if ((b[f] || null) !== want) next[f] = want;
-    }
+    let next = {};
+    if (seriesKey(splitSeries(b.series).name) === key) next = placeFields(b, places.get(b.id) || null, to) || {};
     if ((b.stories || []).length) {
       let moved = false;
       const stories = b.stories.map((st, j) => {
         if (storyPlace(st)?.top !== key) return st;
-        const want = places.get(storyItemId(b, j)) || null;
-        if ((st[f] || null) === want) return st;
+        const f = placeFields(st, places.get(storyItemId(b, j)) || null, to);
+        if (!f) return st;
         moved = true;
-        const { [f]: _, ...rest } = st;
-        return want ? { ...rest, [f]: want } : rest;
+        const out = { ...st };
+        for (const [k, v] of Object.entries(f)) if (v == null) delete out[k]; else out[k] = v;
+        return out;
       });
       if (moved) { next.stories = stories; hosts.push(b.id); }
     }
@@ -398,26 +493,42 @@ function writeOrder(places) {
   return { changed, hosts };
 }
 
+// A custom order's typed name, if it can be saved: not empty, and not another
+// order of the series (case and spacing aside). Else says why, and -> null.
+function ordNameToSave() {
+  const box = document.getElementById('orderName'), err = document.getElementById('orderNameError');
+  const to = ordNameTyped(), was = _ord.fresh ? null : customName(_ord.mode);
+  const why = !to ? 'Give this order a name.'
+    : realCustomNames(_ord.key).some(n => n !== was && textKey(n) === textKey(to)) ? `This series already has an order called “${to}”.` : '';
+  if (err) { err.textContent = why; err.hidden = !why; }
+  if (why) { box?.focus(); return null; }
+  return to;
+}
+
 function saveOrderArranger() {
   if (!_ord) return;
   const { key, mode, name } = _ord;
-  const { changed, hosts } = writeOrder(new Map(_ord.rows.map((id, i) => [id, i + 1])));
+  const to = isCustom(mode) ? ordNameToSave() : null;
+  if (isCustom(mode) && !to) return;
+  const { changed, hosts } = writeOrder(new Map(_ord.rows.map((id, i) => [id, i + 1])), to);
   closeOrderArranger();
   if (changed) saveQuietly(hosts, 'stories');
-  setOrderMode(key, mode);
+  const saved = to ? customMode(to) : mode;
+  setOrderMode(key, saved);
   repaintSeriesOrder(key);
-  flashBanner(changed ? `Saved the ${ORDER_NAME[mode]} of ${name}.` : 'Nothing changed.');
+  flashBanner(changed ? `Saved the ${orderLabel(saved)} of ${name}.` : 'Nothing changed.');
 }
 
 function ordClear() {
   if (!_ord) return;
   const { key, mode, name } = _ord;
-  if (!confirm(`Clear the ${ORDER_NAME[mode]} of ${name}? It goes back to publication order.`)) return;
-  const { changed, hosts } = writeOrder(new Map());
+  const custom = isCustom(mode);
+  if (!confirm(custom ? `Delete the ${orderLabel(mode)} of ${name}?` : `Clear the ${orderLabel(mode)} of ${name}? It goes back to publication order.`)) return;
+  const { changed, hosts } = writeOrder(new Map(), null);
   closeOrderArranger();
   if (changed) saveQuietly(hosts, 'stories');
   repaintSeriesOrder(key);
-  flashBanner(`Cleared the ${ORDER_NAME[mode]} of ${name}.`);
+  flashBanner(`${custom ? 'Deleted' : 'Cleared'} the ${orderLabel(mode)} of ${name}.`);
 }
 
 function handleOrderBackdrop(e) {
@@ -433,9 +544,11 @@ document.addEventListener('click', e => {
     const key = pick.dataset.orderMode;
     setOrderMode(key, pick.dataset.mode);
     repaintSeriesOrder(key);
-    document.querySelector(`[data-order-mode="${CSS.escape(key)}"][data-mode="${pick.dataset.mode}"]`)?.focus();
+    document.querySelector(`[data-order-mode="${CSS.escape(key)}"][data-mode="${CSS.escape(pick.dataset.mode)}"]`)?.focus();
     return;
   }
+  const add = e.target.closest?.('[data-order-new]');
+  if (add) { openNewCustomOrder(add.dataset.orderNew); return; }
   const arr = e.target.closest?.('[data-order-arrange]');
   if (arr) openOrderArranger(arr.dataset.orderArrange, arr.dataset.mode);
 });

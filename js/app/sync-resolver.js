@@ -104,7 +104,7 @@ function resolvedRecords(collection, local, remote, choice) {
 const resolveName = (...rs) => (rs.find(r => r && r.title) || {}).title || 'Untitled';
 const fieldLabel = f => ({ genre: 'genres', formats: 'formats', coverUrl: 'cover', posterUrl: 'poster',
   seasonCount: 'season count', copies: 'copies (formats, editions, sets)', tmdbId: 'TMDb id', notDuplicateOf: 'duplicate marks', ignoredGaps: 'ignored gaps',
-  chronoOrder: 'place in chronological order', customOrder: 'place in custom order' }[f] || f);
+  chronoOrder: 'place in chronological order', customOrder: 'place in custom order', customOrders: 'places in custom orders' }[f] || f);
 
 function titleList(records, label) {
   if (!records.length) return '';

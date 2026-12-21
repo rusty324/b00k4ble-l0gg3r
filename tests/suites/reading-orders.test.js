@@ -53,8 +53,8 @@ const stored = (page, title, f) => page.evaluate(([id, f]) => (JSON.parse(localS
     const block = page.locator('.series-block', { hasText: 'Big Verse' }).first();
     await block.locator('.series-chev').click(); await page.waitForTimeout(150);
     const picks = block.locator('.order-pick');
-    check('an expanded series offers four orders, Series first and chosen',
-      J(await picks.allInnerTexts()) === J(['Series', 'Publication', 'Chronological', 'Custom']) &&
+    check('an expanded series offers its orders and a new one, Series first and chosen',
+      J(await picks.allInnerTexts()) === J(['Series', 'Publication', 'Chronological', 'Custom', '＋ New']) &&
       await block.locator('.order-pick[aria-pressed="true"]').innerText() === 'Series', J(await picks.allInnerTexts()));
     check('Series order still shows the sub-series sections', await block.locator('.series-sub').count() === 3);
     const titles = () => block.locator('.order-list .order-title').allInnerTexts();
@@ -92,7 +92,7 @@ const stored = (page, title, f) => page.evaluate(([id, f]) => (JSON.parse(localS
     check('Save closes the arranger and the list follows the new order', !(await page.locator('#orderModal.open').count()) && J(await titles()) === J(chrono), J(await titles()));
     check('each book stores its place as chronoOrder',
       J(await Promise.all(chrono.map(t => stored(page, t, 'chronoOrder')))) === J([1, 2, 3, 4, 5, 6]));
-    check('Custom is not touched by arranging Chronological', (await Promise.all(chrono.map(t => stored(page, t, 'customOrder')))).every(v => v === undefined));
+    check('Custom is not touched by arranging Chronological', (await Promise.all(chrono.map(t => stored(page, t, 'customOrders')))).every(v => v === undefined));
     check('the places are stamped for sync, field by field', await page.evaluate(id => (stampsFor('books')[id] || {}).chronoOrder > 0, ID.Warbreaker));
     check('arranging is not "Recently updated" for every book in it', await page.evaluate(id => updatedAtOf('books')(books.find(b => b.id === id)) === id, ID.Warbreaker));
 
@@ -155,7 +155,7 @@ const stored = (page, title, f) => page.evaluate(([id, f]) => (JSON.parse(localS
     await pickView(page, 'series'); await page.waitForTimeout(200);
     await page.locator('.series-block', { hasText: 'Big Verse' }).first().locator('.series-row').click(); await page.waitForTimeout(250);
     const sheet = page.locator('#seriesBody');
-    check('the phone sheet has the order picker', await sheet.locator('.order-pick').count() === 4);
+    check('the phone sheet has the order picker', await sheet.locator('.order-pick').count() === 5);
     const pickBox = await sheet.locator('.order-pick').first().boundingBox();
     check('…with buttons big enough to tap (44px)', pickBox.height >= 44, J(pickBox));
     await sheet.locator('.order-pick', { hasText: 'Custom' }).tap(); await page.waitForTimeout(200);
@@ -166,13 +166,13 @@ const stored = (page, title, f) => page.evaluate(([id, f]) => (JSON.parse(localS
     await page.locator('#orderList .sed-card', { hasText: 'Well' }).getByRole('button', { name: /up/ }).isDisabled();
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     check('Escape closes the arranger first, not the sheet', await page.locator('#orderModal.open').count() === 0 && await page.locator('#seriesModal.open').count() === 1);
-    check('…and Cancel by Escape saves nothing', await stored(page, 'Well', 'customOrder') === undefined);
+    check('…and Cancel by Escape saves nothing', await stored(page, 'Well', 'customOrders') === undefined);
     await sheet.locator('.order-arrange').tap(); await page.waitForTimeout(200);
     await page.locator('#orderList .sed-card', { hasText: 'Well' }).getByRole('button', { name: /up/ }).tap();
     await page.locator('#orderModal').getByRole('button', { name: 'Save', exact: true }).tap(); await page.waitForTimeout(250);
     check('saving from the sheet shows the new order in the sheet', (await sheet.locator('.order-title').allInnerTexts())[0] === 'Well' && await page.locator('#seriesModal.open').count() === 1,
       J(await sheet.locator('.order-title').allInnerTexts()));
-    check('…stored as customOrder', await stored(page, 'Well', 'customOrder') === 1 && await stored(page, 'Final Empire', 'customOrder') === 2);
+    check('…stored as its place in the order named Custom', (await stored(page, 'Well', 'customOrders'))?.Custom === 1 && (await stored(page, 'Final Empire', 'customOrders'))?.Custom === 2);
     await sheet.locator('.order-title', { hasText: 'Well' }).tap(); await page.waitForTimeout(250);
     check('tapping a book in the order opens its details', await page.locator('#detailModal.open').count() === 1);
     await ctx.close(); }
@@ -218,13 +218,13 @@ const stored = (page, title, f) => page.evaluate(([id, f]) => (JSON.parse(localS
     const chrono = ['Warbreaker', 'Final Empire', 'Well', 'Alloy', 'Way of Kings', 'Edgedancer'];
     const custom = ['Edgedancer', 'Alloy', 'Way of Kings', 'Warbreaker', 'Well', 'Final Empire'];
     await arrange(d1.page, 'chrono', chrono); await d1.page.waitForTimeout(1200);
-    await arrange(d2.page, 'custom', custom); await d2.page.waitForTimeout(1500);
+    await arrange(d2.page, 'custom:Custom', custom); await d2.page.waitForTimeout(1500);
     check('the repo keeps both devices\' orders of the same books',
-      chrono.every((t, i) => remoteBook(ID[t]).chronoOrder === i + 1) && custom.every((t, i) => remoteBook(ID[t]).customOrder === i + 1),
-      J(BOOKS.slice(0, 6).map(b => [b.title, remoteBook(b.id).chronoOrder, remoteBook(b.id).customOrder])));
+      chrono.every((t, i) => remoteBook(ID[t]).chronoOrder === i + 1) && custom.every((t, i) => remoteBook(ID[t]).customOrders?.Custom === i + 1),
+      J(BOOKS.slice(0, 6).map(b => [b.title, remoteBook(b.id).chronoOrder, remoteBook(b.id).customOrders])));
     await d1.page.evaluate(() => ghStore.refresh()); await d1.page.waitForTimeout(800);
     check('device 1 gets device 2\'s custom order and keeps its own chronological one', await d1.page.evaluate(([c1, c2]) =>
-      JSON.stringify(orderedBooks('big verse', 'chrono').books.map(b => b.title)) === JSON.stringify(c1) && JSON.stringify(orderedBooks('big verse', 'custom').books.map(b => b.title)) === JSON.stringify(c2), [chrono, custom]));
+      JSON.stringify(orderedBooks('big verse', 'chrono').books.map(b => b.title)) === JSON.stringify(c1) && JSON.stringify(orderedBooks('big verse', 'custom:Custom').books.map(b => b.title)) === JSON.stringify(c2), [chrono, custom]));
     await d1.ctx.close(); await d2.ctx.close(); }
 
   check('no page errors', errors.length === 0, errors.join(' | '));
