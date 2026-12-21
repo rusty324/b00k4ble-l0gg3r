@@ -653,3 +653,10 @@ img.vol-row-tile { object-fit: cover; }
 .gh-restore-progress p { margin: 4px 0; }
 .gh-restore-failed p { color: var(--coral-600); }
 .order-actions { flex-wrap: wrap; }
+
+/* Stories in a reading order (js/app/reading-orders.js) */
+.sed-card.is-story { border-style: dashed; }
+.sed-card .order-drop { flex: none; padding: 2px 8px; min-height: 0; }
+.order-stories-head { margin: 1rem 0 0.4rem; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.order-stories { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.order-stories li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--border, #ccc); border-radius: 10px; }

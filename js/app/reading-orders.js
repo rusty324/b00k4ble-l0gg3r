@@ -18,6 +18,16 @@
 // the order was arranged goes at the end, in publication order, until
 // arranged.
 //
+// Stories from anthologies can take a place too (Chronological and Custom
+// only): a story whose series is this one (core.js storyPlace, so a
+// sub-series' stories count) holds its place on the story itself, in the
+// anthology's `stories`, as the same two fields. Unlike a book, a story is in
+// an order only once it is added to it in the arranger: a series can have
+// dozens of stories in anthologies, and they should not all pile on the end of
+// an order arranged without them. Saving an order that moves a story stamps
+// the anthology's stories quietly (state.js saveQuietly), so arranging does
+// not push anthologies up "Recently updated", as it does not push books.
+//
 // Which order a series is showing is this device's choice (localStorage),
 // not synced: it is a way of looking, not data.
 
@@ -75,25 +85,47 @@ function publicationOrder(list) {
   return [...dated, ...base.filter(b => pubYear(b) === null)];
 }
 
-// -> { books, placed }: the arranged books by their places, then the rest
-// in publication order. placed = how many had a place.
-function arrangedOrder(list, mode) {
+// An entry of an order: a book, or a story of an anthology.
+//   { id, book }                      — a book of the series; id = its id
+//   { id, book, story, i, number }    — story i of anthology `book`; id "s:<book id>:<i>"
+const bookItem = b => ({ id: b.id, book: b });
+const storyItemId = (b, i) => `s:${b.id}:${i}`;
+// The stories of a series in anthologies, in series order (core.js storiesOfSeries).
+const seriesStoryItems = key => storiesOfSeries(key).map(h => {
+  const i = h.book.stories.indexOf(h.story);
+  return { id: storyItemId(h.book, i), book: h.book, story: h.story, i, number: h.number };
+});
+const itemPlace = (it, f) => (it.story ? it.story[f] : it.book[f]) > 0 ? Number(it.story ? it.story[f] : it.book[f]) : 0;
+const itemDone = it => it.story ? !!it.story.read : it.book.status === 'read' || it.book.status === 'not-interested';
+// Books, and stories, a series has to put in an order.
+const orderCount = key => seriesBooksOf(key).length + storiesOfSeries(key).length;
+
+// -> { items, placed, extra }: the books and stories with a place, by their
+// places, then the books with none in publication order. placed = how many
+// had a place; extra = the series' stories not in this order.
+function arrangedOrder(key, mode) {
   const f = ORDER_FIELD[mode];
-  const pub = publicationOrder(list);
-  const at = new Map(pub.map((b, i) => [b.id, i]));
-  const placed = pub.filter(b => b[f] > 0).sort((a, b) => a[f] - b[f] || at.get(a.id) - at.get(b.id));
-  return { books: [...placed, ...pub.filter(b => !(b[f] > 0))], placed: placed.length };
+  const pub = publicationOrder(seriesBooksOf(key)).map(bookItem);
+  const stories = seriesStoryItems(key);
+  const all = [...pub, ...stories];
+  const at = new Map(all.map((it, i) => [it.id, i]));
+  const placed = all.filter(it => itemPlace(it, f)).sort((a, b) => itemPlace(a, f) - itemPlace(b, f) || at.get(a.id) - at.get(b.id));
+  return { items: [...placed, ...pub.filter(it => !itemPlace(it, f))], placed: placed.length, extra: stories.filter(it => !itemPlace(it, f)) };
 }
 
+function orderedItems(key, mode) {
+  return mode === 'pub' ? { items: publicationOrder(seriesBooksOf(key)).map(bookItem), placed: 0, extra: [] } : arrangedOrder(key, mode);
+}
+// The books alone, in that order (the edit form's Save & next).
 function orderedBooks(key, mode) {
-  const list = seriesBooksOf(key);
-  return mode === 'pub' ? { books: publicationOrder(list), placed: 0 } : arrangedOrder(list, mode);
+  const o = orderedItems(key, mode);
+  return { books: o.items.filter(it => !it.story).map(it => it.book), placed: o.placed };
 }
 
 // ─── in the series view ───────────────────────────────────────────────
 // The picker: shown once a series has two books to put in an order.
 function orderBarHtml(key) {
-  if (seriesBooksOf(key).length < 2) return '';
+  if (orderCount(key) < 2) return '';
   const mode = orderModeOf(key);
   return `<div class="order-bar" role="group" aria-label="Reading order">
       <span class="order-bar-label">Order</span>
@@ -109,31 +141,43 @@ function orderPlace(b) {
   return n ? `#${n}` : '';
 }
 
-// The books in the chosen order, numbered, with the first one still to
-// read marked. -> '' in Series mode (series-view.js draws its sections).
+// A story's line under its title: where it is, and which anthology holds it.
+function storyOrderMeta(it) {
+  return [it.number ? `#${it.number}` : '', `Story in ${it.book.title || 'Untitled'}`].filter(Boolean).join(' · ');
+}
+
+// The books (and stories) in the chosen order, numbered, with the first one
+// still to read marked. -> '' in Series mode (series-view.js draws its sections).
 function orderListHtml(key) {
   const mode = orderModeOf(key);
-  if (mode === 'series' || seriesBooksOf(key).length < 2) return '';
-  const { books: list, placed } = orderedBooks(key, mode);
-  const next = list.find(b => b.status !== 'read' && b.status !== 'not-interested');
+  if (mode === 'series' || orderCount(key) < 2) return '';
+  const { items: list, placed, extra } = orderedItems(key, mode);
+  const next = list.find(it => !itemDone(it));
+  const f = ORDER_FIELD[mode];
   let hint = '';
   if (mode === 'pub') {
-    const undated = list.filter(b => pubYear(b) === null).length;
+    const undated = list.filter(it => pubYear(it.book) === null).length;
     hint = undated === list.length
       ? 'No book here has a First published year yet, so this follows the series numbers. Add the year when you edit a book.'
       : undated ? `${undated} book${undated === 1 ? ' has' : 's have'} no First published year, so ${undated === 1 ? 'it comes' : 'they come'} last.` : '';
   } else if (!placed) {
     hint = `Not arranged yet, so this is publication order. Use Arrange to set the ${ORDER_NAME[mode]}.`;
-  } else if (placed < list.length) {
-    const n = list.length - placed;
-    hint = `${n} book${n === 1 ? ' was' : 's were'} added after you arranged this, so ${n === 1 ? 'it is' : 'they are'} at the end.`;
+  } else {
+    const n = list.filter(it => !itemPlace(it, f)).length;
+    if (n) hint = `${n} book${n === 1 ? ' was' : 's were'} added after you arranged this, so ${n === 1 ? 'it is' : 'they are'} at the end.`;
   }
-  const rows = list.map((b, i) => {
-    const meta = [orderPlace(b), mode === 'pub' && b.year ? b.year : '', statusLabel('books', b.status)].filter(Boolean).join(' · ');
-    return `<li class="order-row${b === next ? ' is-next' : ''}${b.status === 'read' ? ' is-read' : ''}">
+  if (mode !== 'pub' && extra.length) {
+    const s = `${extra.length} stor${extra.length === 1 ? 'y' : 'ies'} from anthologies ${extra.length === 1 ? 'is' : 'are'} not in this order. Arrange to add ${extra.length === 1 ? 'it' : 'them'}.`;
+    hint = hint ? `${hint} ${s}` : s;
+  }
+  const rows = list.map((it, i) => {
+    const b = it.book, done = it.story ? !!it.story.read : b.status === 'read';
+    const meta = it.story ? [storyOrderMeta(it), it.story.read ? 'Read' : ''].filter(Boolean).join(' · ')
+      : [orderPlace(b), mode === 'pub' && b.year ? b.year : '', statusLabel('books', b.status)].filter(Boolean).join(' · ');
+    return `<li class="order-row${it === next ? ' is-next' : ''}${done ? ' is-read' : ''}${it.story ? ' is-story' : ''}">
         <span class="order-n">${i + 1}</span>
-        <button type="button" class="order-title" data-detail="books:${b.id}">${esc(b.title || 'Untitled')}</button>
-        <span class="order-meta">${esc(meta)}${b === next ? ' <span class="order-next">Next</span>' : ''}</span>
+        <button type="button" class="order-title" data-detail="books:${b.id}">${esc((it.story ? it.story.title : b.title) || 'Untitled')}</button>
+        <span class="order-meta">${esc(meta)}${it === next ? ' <span class="order-next">Next</span>' : ''}</span>
       </li>`;
   }).join('');
   return `<div class="order-view" data-order-of="${esc(key)}">
@@ -150,21 +194,23 @@ function repaintSeriesOrder(key) {
 }
 
 // ─── arranging ────────────────────────────────────────────────────────
-// _ord = { key, mode, name, rows: [id…] }
+// _ord = { key, mode, name, rows: [id…] } — ids of books (numbers) and of
+// stories ("s:<book id>:<i>") in the order being arranged.
 let _ord = null;
 
 function openOrderArranger(key, mode) {
   if (!ORDER_FIELD[mode]) return;
+  if (orderCount(key) < 2) return;
   const list = seriesBooksOf(key);
-  if (list.length < 2) return;
-  const name = seriesSpellings().get(key) || splitSeries(list[0].series).name;
-  const { placed } = arrangedOrder(list, mode);
-  _ord = { key, mode, name, rows: arrangedOrder(list, mode).books.map(b => b.id), placed };
+  const name = seriesSpellings().get(key) || splitSeries(list[0]?.series).name || storySeriesName(key);
+  const { items, placed } = arrangedOrder(key, mode);
+  _ord = { key, mode, name, rows: items.map(it => it.id), placed };
   const title = mode === 'chrono' ? 'Chronological order' : 'Custom order';
   document.getElementById('orderBody').innerHTML = `
     <div class="modal-title" id="orderTitle">${title}: ${esc(name)}</div>
     <p class="hint">Drag a book by its handle, or use ↑ ↓, to put it in its place. Saved with your library, so every device gets it.</p>
     <ol class="sed-list" id="orderList"></ol>
+    <div id="orderStories"></div>
     <div class="detail-actions order-actions">
       <button type="button" class="btn" onclick="ordFromPublication()">Start from publication order</button>
       ${placed ? `<button type="button" class="btn btn-danger" onclick="ordClear()">Clear</button>` : ''}
@@ -182,27 +228,64 @@ function closeOrderArranger() {
   document.getElementById('orderModal')?.classList.remove('open');
 }
 
+// The series' name as its stories spell it, for a series only stories are in.
+function storySeriesName(key) {
+  const h = storiesOfSeries(key)[0];
+  return h ? splitSeries(h.story.series).name : '';
+}
+
+// Every book and story the arranger can place, by id.
+function ordItems() {
+  return new Map([...seriesBooksOf(_ord.key).map(bookItem), ...seriesStoryItems(_ord.key)].map(it => [it.id, it]));
+}
+
 function ordPaint() {
   if (!_ord) return;
-  const byId = new Map(seriesBooksOf(_ord.key).map(b => [b.id, b]));
+  const byId = ordItems();
   _ord.rows = _ord.rows.filter(id => byId.has(id));
   const n = _ord.rows.length;
   document.getElementById('orderList').innerHTML = _ord.rows.map((id, i) => {
-    const b = byId.get(id);
-    const meta = [orderPlace(b), b.year].filter(Boolean).join(' · ');
-    return `<li class="sed-card" data-id="${id}">
+    const it = byId.get(id), b = it.book;
+    const title = (it.story ? it.story.title : b.title) || 'Untitled';
+    const meta = it.story ? storyOrderMeta(it) : [orderPlace(b), b.year].filter(Boolean).join(' · ');
+    return `<li class="sed-card${it.story ? ' is-story' : ''}" data-id="${esc(String(id))}">
       <button type="button" class="sed-handle" aria-label="Drag to reorder" title="Drag to reorder">⠿</button>
       <span class="sed-num">${i + 1}</span>
       <div class="sed-main">
-        <div class="sed-title">${esc(b.title || 'Untitled')}</div>
+        <div class="sed-title">${esc(title)}</div>
         ${meta ? `<div class="order-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="sed-moves">
-        <button type="button" class="btn btn-sm" onclick="ordMove(${i}, -1)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(b.title)} up">↑</button>
-        <button type="button" class="btn btn-sm" onclick="ordMove(${i}, 1)" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(b.title)} down">↓</button>
+        <button type="button" class="btn btn-sm" onclick="ordMove(${i}, -1)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(title)} up">↑</button>
+        <button type="button" class="btn btn-sm" onclick="ordMove(${i}, 1)" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(title)} down">↓</button>
       </div>
+      ${it.story ? `<button type="button" class="btn btn-sm order-drop" onclick="ordDropStory(${i})" aria-label="Take ${esc(title)} out of this order" title="Take out of this order">&times;</button>` : ''}
     </li>`;
   }).join('');
+  // The series' stories not in the order yet, each with its ＋.
+  const out = [...byId.values()].filter(it => it.story && !_ord.rows.includes(it.id));
+  document.getElementById('orderStories').innerHTML = out.length ? `
+    <div class="order-stories-head">Stories in anthologies, not in this order</div>
+    <ul class="order-stories">${out.map(it => `<li data-story-id="${esc(it.id)}">
+        <div class="sed-main"><div class="sed-title">${esc(it.story.title)}</div><div class="order-meta">${esc(storyOrderMeta(it))}</div></div>
+        <button type="button" class="btn btn-sm" onclick="ordAddStory('${esc(it.id)}')" aria-label="Add ${esc(it.story.title)} to this order">＋ Add</button>
+      </li>`).join('')}</ul>` : '';
+}
+
+// A story joins the order at its end, to be moved into its place.
+function ordAddStory(id) {
+  if (!_ord || _ord.rows.includes(id)) return;
+  _ord.rows.push(id);
+  ordPaint();
+  const card = document.querySelector(`#orderList .sed-card:last-child`);
+  card?.scrollIntoView({ block: 'nearest' });
+  card?.querySelector('.sed-moves button:not([disabled])')?.focus();
+}
+
+function ordDropStory(i) {
+  if (!_ord || typeof _ord.rows[i] !== 'string') return;
+  _ord.rows.splice(i, 1);
+  ordPaint();
 }
 
 function ordMove(i, by) {
@@ -216,35 +299,57 @@ function ordMove(i, by) {
   (btn && !btn.disabled ? btn : card?.querySelector('.sed-moves button:not([disabled])'))?.focus();
 }
 
+// Books in publication order, then the stories already in the order, in
+// series order, to be moved where they go.
 function ordFromPublication() {
   if (!_ord) return;
-  _ord.rows = publicationOrder(seriesBooksOf(_ord.key)).map(b => b.id);
+  const stories = new Set(_ord.rows.filter(id => typeof id === 'string'));
+  _ord.rows = [...publicationOrder(seriesBooksOf(_ord.key)).map(b => b.id),
+    ...seriesStoryItems(_ord.key).filter(it => stories.has(it.id)).map(it => it.id)];
   ordPaint();
 }
 
-// Writes a place for every book of the series (1, 2, 3…), or none when
-// clearing; only books whose place changed are saved, so only they sync.
+// Writes a place for every book of the series and every story in the order
+// (1, 2, 3…), and none for the rest, or for all when clearing; only records
+// whose places changed are saved, so only they sync.
+// -> { changed, hosts: ids of anthologies whose stories changed }
 function writeOrder(places) {
   const { key, mode } = _ord;
   const f = ORDER_FIELD[mode];
   let changed = 0;
+  const hosts = [];
   for (let i = 0; i < books.length; i++) {
     const b = books[i];
-    if (seriesKey(splitSeries(b.series).name) !== key) continue;
-    const want = places.get(b.id) || null;
-    if ((b[f] || null) === want) continue;
-    books[i] = normalizeBook({ ...b, [f]: want });
+    const next = {};
+    if (seriesKey(splitSeries(b.series).name) === key) {
+      const want = places.get(b.id) || null;
+      if ((b[f] || null) !== want) next[f] = want;
+    }
+    if ((b.stories || []).length) {
+      let moved = false;
+      const stories = b.stories.map((st, j) => {
+        if (storyPlace(st)?.top !== key) return st;
+        const want = places.get(storyItemId(b, j)) || null;
+        if ((st[f] || null) === want) return st;
+        moved = true;
+        const { [f]: _, ...rest } = st;
+        return want ? { ...rest, [f]: want } : rest;
+      });
+      if (moved) { next.stories = stories; hosts.push(b.id); }
+    }
+    if (!Object.keys(next).length) continue;
+    books[i] = normalizeBook({ ...b, ...next });
     changed++;
   }
-  return changed;
+  return { changed, hosts };
 }
 
 function saveOrderArranger() {
   if (!_ord) return;
   const { key, mode, name } = _ord;
-  const changed = writeOrder(new Map(_ord.rows.map((id, i) => [id, i + 1])));
+  const { changed, hosts } = writeOrder(new Map(_ord.rows.map((id, i) => [id, i + 1])));
   closeOrderArranger();
-  if (changed) save();
+  if (changed) saveQuietly(hosts, 'stories');
   setOrderMode(key, mode);
   repaintSeriesOrder(key);
   flashBanner(changed ? `Saved the ${ORDER_NAME[mode]} of ${name}.` : 'Nothing changed.');
@@ -254,9 +359,9 @@ function ordClear() {
   if (!_ord) return;
   const { key, mode, name } = _ord;
   if (!confirm(`Clear the ${ORDER_NAME[mode]} of ${name}? It goes back to publication order.`)) return;
-  const changed = writeOrder(new Map());
+  const { changed, hosts } = writeOrder(new Map());
   closeOrderArranger();
-  if (changed) save();
+  if (changed) saveQuietly(hosts, 'stories');
   repaintSeriesOrder(key);
   flashBanner(`Cleared the ${ORDER_NAME[mode]} of ${name}.`);
 }
