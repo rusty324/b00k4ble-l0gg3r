@@ -87,8 +87,18 @@ function toggleStoryFlag(i, field) {
   document.querySelector(`#f-stories [data-story="${i}"] [data-field="${field}"]`)?.focus();
 }
 
+// The series a new story starts in: the book's own, as the form has it now —
+// its sub-series when it names one (so a Horus Heresy omnibus filed under
+// Warhammer 40,000 gives its stories The Horus Heresy), else its series.
+// The number is left for the story's own place. Typing over it, or clearing
+// it, is how a story says otherwise.
+function parentStorySeries() {
+  const val = id => splitSeries(document.getElementById(id)?.value || '').name.trim();
+  return val('f-subseries') || val('f-series');
+}
+
 function addStory() {
-  _stories.push({ title: '', author: '', name: '', number: '', book: false, read: false });
+  _stories.push({ title: '', author: '', name: parentStorySeries(), number: '', book: false, read: false });
   renderStories();
   document.querySelector(`#f-stories [data-story="${_stories.length - 1}"] [data-field="title"]`)?.focus();
 }
@@ -105,11 +115,13 @@ function moveStory(i, by) {
 
 // ── Paste a contents list: one story per line, "Title | Author | Series #N"
 // (the author and series optional; a tab does as well as a bar). A line
-// "Title | | Series #N" leaves the author out. ──
+// "Title | | Series #N" leaves the author out; a line with no series takes
+// the book's, as an added story does. ──
 function parseStoryLines(text) {
+  const parent = parentStorySeries();
   return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(line => {
     const [title = '', author = '', series = ''] = line.split(/\s*[|\t]\s*/);
-    const sp = splitSeries(series);
+    const sp = series.trim() ? splitSeries(series) : { name: parent, number: '' };
     return { title: title.trim(), author: author.trim(), name: sp.name, number: sp.number, book: false, read: false };
   }).filter(st => st.title);
 }
