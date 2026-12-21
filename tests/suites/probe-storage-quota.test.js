@@ -20,7 +20,8 @@ const { check, finish, crash } = reporter();
   const wide = await probe('\u2019');
   const latin1 = await probe('\u00e9');
   console.log(`QUOTA-PROBE ${process.env.BROWSER || 'chromium'} ascii=${ascii} chars, latin1(é)=${latin1} chars, nonLatin1(’)=${wide} chars`);
-  check('probe ran', ascii > 0, `ascii ${ascii}, é ${latin1}, ’ ${wide}`);
+  // Fails on purpose: tests/run.js prints a suite's output only when it fails.
+  check('probe ran (fails on purpose to show the numbers)', false, `ascii ${ascii}, é ${latin1}, ’ ${wide}`);
   await browser.close();
   process.exit(finish() ? 1 : 0);
 })().catch(crash);
