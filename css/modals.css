@@ -653,10 +653,19 @@ img.vol-row-tile { object-fit: cover; }
 .gh-restore-progress p { margin: 4px 0; }
 .gh-restore-failed p { color: var(--coral-600); }
 .order-actions { flex-wrap: wrap; }
+/* The arranger's buttons stay in view however long the list: stuck to the
+   bottom of the scrolling .modal (its padding is 1.75rem). */
+#orderBody .order-actions { position: sticky; bottom: -1.75rem; z-index: 3; margin: 1rem -1.75rem -1.75rem; padding: 0.75rem 1.75rem;
+  background: var(--surface); border-top: 1px solid var(--border); }
 
 /* Stories in a reading order (js/app/reading-orders.js) */
 .sed-card.is-story { border-style: dashed; }
 .sed-card .order-drop { flex: none; padding: 2px 8px; min-height: 0; }
+.order-num { min-width: 2.6em; background: none; border: 0; border-radius: 6px; padding: 2px 4px; font: inherit; font-weight: 600; color: var(--amber-800);
+  text-align: left; cursor: text; text-decoration: underline dotted; text-underline-offset: 3px; }
+.order-num:hover { background: var(--amber-50, rgba(180,83,9,.08)); }
+.order-num-input { flex: none; width: 2.6em !important; padding: 2px 2px !important; font-size: 14px !important; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .order-num-input { font-size: 16px !important; } }
 .order-stories-head { margin: 1rem 0 0.4rem; font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .order-stories { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .order-stories li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--border, #ccc); border-radius: 10px; }
