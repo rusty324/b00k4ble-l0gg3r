@@ -40,6 +40,21 @@
 // arranging two different orders of the same series at the same moment, the
 // later save wins for each book's places in both.
 //
+// A book you don't have can still hold its place (Chronological and Custom):
+// a "missing book" row, with a title and nothing else. Having no record of
+// its own, it is kept on one book of the series, the first book in that
+// order, as `orderGaps` { 'chrono' | 'custom:<name>': [{ place, title }] },
+// numbered with the books' and stories' places. Saving moves the rows to
+// whichever book is first then; a book leaving the series hands its rows to
+// another of the series (handOverOrderGaps), so they are not lost with it.
+// A missing book is never "Next": there is nothing to open.
+//
+// A missing book can be one on the wishlist (`wish`: the wishlist item's id):
+// it then shows the wishlist's title, and when that item is moved into the
+// library (modals.js completeWishlistMove), the new book takes the row's place
+// if it went into this series (placeWishedBook); otherwise the row stays, as a
+// plain missing book.
+//
 // Which order a series is showing is this device's choice (localStorage),
 // not synced: it is a way of looking, not data. An order is named by a mode
 // string: 'series', 'pub', 'chrono', or 'custom:<name>'.
@@ -71,6 +86,7 @@ function realCustomNames(key) {
   const names = new Set();
   for (const b of seriesBooksOf(key)) Object.keys(customPlaces(b)).forEach(n => names.add(n));
   for (const h of storiesOfSeries(key)) Object.keys(customPlaces(h.story)).forEach(n => names.add(n));
+  for (const b of seriesBooksOf(key)) Object.keys(b.orderGaps || {}).filter(isCustom).forEach(m => names.add(customName(m)));
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 // …and the one to offer when there are none yet.
@@ -142,8 +158,20 @@ const seriesStoryItems = key => storiesOfSeries(key).map(h => {
   const i = h.book.stories.indexOf(h.story);
   return { id: storyItemId(h.book, i), book: h.book, story: h.story, i, number: h.number };
 });
-const itemPlace = (it, mode) => placeIn(it.story || it.book, mode);
-const itemDone = it => it.story ? !!it.story.read : it.book.status === 'read' || it.book.status === 'not-interested';
+// The series' missing books in an order: { id: "g:<n>", gap: { title }, place }.
+function seriesGapItems(key, mode) {
+  const out = [];
+  for (const b of seriesBooksOf(key)) for (const g of (b.orderGaps || {})[mode] || []) out.push({ gap: { title: g.title, wish: g.wish || null }, place: g.place });
+  return out.sort((a, b) => a.place - b.place).map((it, n) => ({ ...it, id: `g:${n + 1}` }));
+}
+const isGapId = id => typeof id === 'string' && id.startsWith('g:');
+// A wishlist item a row is tied to, while it is still on the wishlist.
+const gapWish = g => g.wish ? bookWishlist.find(w => w.id === g.wish && w.type === 'book') || null : null;
+// A row's title: its wishlist item's, else as typed.
+const gapTitle = g => (gapWish(g)?.title || g.title || '').trim() || 'Missing book';
+const gapMeta = g => gapWish(g) ? ['On your wishlist', gapWish(g).creator].filter(Boolean).join(' · ') : 'Not in your library';
+const itemPlace = (it, mode) => it.gap ? it.place : placeIn(it.story || it.book, mode);
+const itemDone = it => it.gap ? false : it.story ? !!it.story.read : it.book.status === 'read' || it.book.status === 'not-interested';
 // Books, and stories, a series has to put in an order.
 const orderCount = key => seriesBooksOf(key).length + storiesOfSeries(key).length;
 
@@ -153,7 +181,7 @@ const orderCount = key => seriesBooksOf(key).length + storiesOfSeries(key).lengt
 function arrangedOrder(key, f) {
   const pub = publicationOrder(seriesBooksOf(key)).map(bookItem);
   const stories = seriesStoryItems(key);
-  const all = [...pub, ...stories];
+  const all = [...pub, ...stories, ...seriesGapItems(key, f)];
   const at = new Map(all.map((it, i) => [it.id, i]));
   const placed = all.filter(it => itemPlace(it, f)).sort((a, b) => itemPlace(a, f) - itemPlace(b, f) || at.get(a.id) - at.get(b.id));
   return { items: [...placed, ...pub.filter(it => !itemPlace(it, f))], placed: placed.length, extra: stories.filter(it => !itemPlace(it, f)) };
@@ -165,7 +193,7 @@ function orderedItems(key, mode) {
 // The books alone, in that order (the edit form's Save & next).
 function orderedBooks(key, mode) {
   const o = orderedItems(key, mode);
-  return { books: o.items.filter(it => !it.story).map(it => it.book), placed: o.placed };
+  return { books: o.items.filter(it => !it.story && !it.gap).map(it => it.book), placed: o.placed };
 }
 
 // ─── in the series view ───────────────────────────────────────────────
@@ -200,7 +228,7 @@ function orderListHtml(key) {
   const mode = orderModeOf(key);
   if (mode === 'series' || orderCount(key) < 2) return '';
   const { items: list, placed, extra } = orderedItems(key, mode);
-  const next = list.find(it => !itemDone(it));
+  const next = list.find(it => !it.gap && !itemDone(it));
   const f = mode;
   let hint = '';
   if (mode === 'pub') {
@@ -219,6 +247,11 @@ function orderListHtml(key) {
     hint = hint ? `${hint} ${s}` : s;
   }
   const rows = list.map((it, i) => {
+    if (it.gap) return `<li class="order-row is-gap">
+        <span class="order-n">${i + 1}</span>
+        <span class="order-title">${esc(gapTitle(it.gap))}</span>
+        <span class="order-meta">${esc(gapMeta(it.gap))}</span>
+      </li>`;
     const b = it.book, done = it.story ? !!it.story.read : b.status === 'read';
     const meta = it.story ? [storyOrderMeta(it), it.story.read ? 'Read' : ''].filter(Boolean).join(' · ')
       : [orderPlace(b), mode === 'pub' && b.year ? b.year : '', statusLabel('books', b.status)].filter(Boolean).join(' · ');
@@ -255,7 +288,9 @@ function openOrderArranger(key, mode, fresh = false) {
   const name = seriesSpellings().get(key) || splitSeries(list[0]?.series).name || storySeriesName(key);
   const { items, placed } = arrangedOrder(key, mode);
   const rows = items.map(it => it.id);
-  _ord = { key, mode, name, rows, placed, fresh, start: JSON.stringify([rows, fresh ? '' : mode]) };
+  const gaps = new Map(items.filter(it => it.gap).map(it => [it.id, { ...it.gap }]));
+  _ord = { key, mode, name, rows, gaps, gapSeq: gaps.size, placed, fresh };
+  _ord.start = ordState(fresh ? '' : mode);
   const custom = isCustom(mode);
   const title = mode === 'chrono' ? 'Chronological order' : fresh ? 'New custom order' : 'Custom order';
   document.getElementById('orderBody').innerHTML = `
@@ -265,8 +300,12 @@ function openOrderArranger(key, mode, fresh = false) {
       <input type="text" class="plain" id="orderName" maxlength="${ORDER_NAME_MAX}" autocomplete="off" value="${esc(customName(mode))}">
       <div class="order-name-error" id="orderNameError" role="alert" hidden></div>
     </div>` : ''}
-    <p class="hint">Drag a book by its handle, use ↑ ↓ (⇈ ⇊ for the top and bottom), or tap its number and type a new one, to put it in its place. Only Save keeps it, and it is saved with your library, so every device gets it.</p>
+    <p class="hint">Drag a book by its handle, use ↑ ↓ (⇈ ⇊ for the top and bottom), or tap its number and type a new one, to put it in its place. A book you don't have can hold its place too: add a missing book. Only Save keeps it, and it is saved with your library, so every device gets it.</p>
     <ol class="sed-list" id="orderList"></ol>
+    ${list.length ? `<div class="order-gap-adds">
+      <button type="button" class="btn btn-sm order-add-gap" onclick="ordAddGap()">＋ Add a missing book</button>
+      <select class="sort-select order-add-wish" id="orderAddWish" aria-label="Add a book from your wishlist" onchange="ordAddWish(this)"></select>
+    </div>` : ''}
     <div id="orderStories"></div>
     <div class="detail-actions order-actions">
       <button type="button" class="btn" onclick="ordFromPublication()">Start from publication order</button>
@@ -301,9 +340,13 @@ function leaveOrderArranger() {
   closeOrderArranger();
 }
 
+// What Save would keep: the rows, the missing books' titles, the order's name.
+function ordState(named) {
+  return JSON.stringify([_ord.rows, _ord.rows.filter(isGapId).map(id => _ord.gaps.get(id)), named]);
+}
 function ordChanged() {
   const named = isCustom(_ord.mode) ? customMode(ordNameTyped()) : _ord.mode;
-  return JSON.stringify([_ord.rows, _ord.fresh ? '' : named]) !== _ord.start;
+  return ordState(_ord.fresh ? '' : named) !== _ord.start;
 }
 
 function closeOrderArranger() {
@@ -317,9 +360,10 @@ function storySeriesName(key) {
   return h ? splitSeries(h.story.series).name : '';
 }
 
-// Every book and story the arranger can place, by id.
+// Every book, story and missing book the arranger can place, by id.
 function ordItems() {
-  return new Map([...seriesBooksOf(_ord.key).map(bookItem), ...seriesStoryItems(_ord.key)].map(it => [it.id, it]));
+  const gaps = [..._ord.gaps.keys()].map(id => ({ id, gap: _ord.gaps.get(id) }));
+  return new Map([...seriesBooksOf(_ord.key).map(bookItem), ...seriesStoryItems(_ord.key), ...gaps].map(it => [it.id, it]));
 }
 
 function ordPaint() {
@@ -329,13 +373,16 @@ function ordPaint() {
   const n = _ord.rows.length;
   document.getElementById('orderList').innerHTML = _ord.rows.map((id, i) => {
     const it = byId.get(id), b = it.book;
-    const title = (it.story ? it.story.title : b.title) || 'Untitled';
-    const meta = it.story ? storyOrderMeta(it) : [orderPlace(b), b.year].filter(Boolean).join(' · ');
-    return `<li class="sed-card${it.story ? ' is-story' : ''}" data-id="${esc(String(id))}">
+    const title = it.gap ? gapTitle(it.gap) : (it.story ? it.story.title : b.title) || 'Untitled';
+    const meta = it.gap ? gapMeta(it.gap) : it.story ? storyOrderMeta(it) : [orderPlace(b), b.year].filter(Boolean).join(' · ');
+    const main = it.gap && gapWish(it.gap) ? `<div class="sed-title">${esc(title)}</div>`
+      : it.gap ? `<input type="text" class="plain order-gap-title" maxlength="200" autocomplete="off" placeholder="Missing book" value="${esc(it.gap.title || '')}" oninput="ordGapTitle('${esc(id)}', this.value)" aria-label="Title of missing book, place ${i + 1}">`
+      : `<div class="sed-title">${esc(title)}</div>`;
+    return `<li class="sed-card${it.story ? ' is-story' : ''}${it.gap ? ' is-gap' : ''}" data-id="${esc(String(id))}">
       <button type="button" class="sed-handle" aria-label="Drag to reorder" title="Drag to reorder">⠿</button>
       <button type="button" class="sed-num order-num" onclick="ordEditPlace(${i})" aria-label="Place ${i + 1}: ${esc(title)}. Type a new place" title="Type a new place">${i + 1}</button>
       <div class="sed-main">
-        <div class="sed-title">${esc(title)}</div>
+        ${main}
         ${meta ? `<div class="order-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="sed-moves">
@@ -346,7 +393,7 @@ function ordPaint() {
         <button type="button" class="btn btn-sm" onclick="ordMoveTo(${i}, 0)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(title)} to the top" title="Move to the top">⇈</button>
         <button type="button" class="btn btn-sm" onclick="ordMoveTo(${i}, ${n - 1})" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(title)} to the bottom" title="Move to the bottom">⇊</button>
       </div>
-      ${it.story ? `<button type="button" class="btn btn-sm order-drop" onclick="ordDropStory(${i})" aria-label="Take ${esc(title)} out of this order" title="Take out of this order">&times;</button>` : ''}
+      ${it.story || it.gap ? `<button type="button" class="btn btn-sm order-drop" onclick="ordDrop(${i})" aria-label="${it.gap ? `Remove missing book ${esc(title)}` : `Take ${esc(title)} out of this order`}" title="${it.gap ? 'Remove' : 'Take out of this order'}">&times;</button>` : ''}
     </li>`;
   }).join('');
   // The series' stories not in the order yet, each with its ＋.
@@ -357,6 +404,24 @@ function ordPaint() {
         <div class="sed-main"><div class="sed-title">${esc(it.story.title)}</div><div class="order-meta">${esc(storyOrderMeta(it))}</div></div>
         <button type="button" class="btn btn-sm" onclick="ordAddStory('${esc(it.id)}')" aria-label="Add ${esc(it.story.title)} to this order">＋ Add</button>
       </li>`).join('')}</ul>` : '';
+  ordPaintWishes();
+}
+
+// The wishlist's books not in this order yet, for "＋ From your wishlist":
+// first those whose title, author or notes name the series, then the rest.
+function ordPaintWishes() {
+  const sel = document.getElementById('orderAddWish');
+  if (!sel) return;
+  const taken = new Set([..._ord.gaps.values()].map(g => g.wish).filter(Boolean));
+  const wishes = bookWishlist.filter(w => w.type === 'book' && !taken.has(w.id));
+  sel.hidden = !wishes.length;
+  const name = textKey(_ord.name || '');
+  const names = w => !!name && textKey([w.title, w.creator, w.notes].join(' ')).includes(name);
+  const opt = w => `<option value="${esc(String(w.id))}">${esc(w.title || 'Untitled')}${w.creator ? ` · ${esc(w.creator)}` : ''}</option>`;
+  const byTitle = (a, b) => titleSortKey(a.title).localeCompare(titleSortKey(b.title));
+  const near = wishes.filter(names).sort(byTitle), rest = wishes.filter(w => !names(w)).sort(byTitle);
+  sel.innerHTML = `<option value="">＋ From your wishlist…</option>`
+    + (near.length ? `<optgroup label="Naming this series">${near.map(opt).join('')}</optgroup><optgroup label="The rest">${rest.map(opt).join('')}</optgroup>` : rest.map(opt).join(''));
 }
 
 // A story joins the order at its end, to be moved into its place.
@@ -369,10 +434,40 @@ function ordAddStory(id) {
   card?.querySelector('.sed-moves button:not([disabled])')?.focus();
 }
 
-function ordDropStory(i) {
+// A story leaves the order (back to the list below); a missing book is gone.
+function ordDrop(i) {
   if (!_ord || typeof _ord.rows[i] !== 'string') return;
-  _ord.rows.splice(i, 1);
+  const [id] = _ord.rows.splice(i, 1);
+  _ord.gaps.delete(id);
   ordPaint();
+}
+
+// A missing book joins at the end, its title box ready to type in.
+function ordAddGap() {
+  if (!_ord) return;
+  const id = `g:${++_ord.gapSeq}`;
+  _ord.gaps.set(id, { title: '', wish: null });
+  _ord.rows.push(id);
+  ordPaint();
+  const card = document.querySelector('#orderList .sed-card:last-child');
+  card?.scrollIntoView({ block: 'nearest' });
+  card?.querySelector('.order-gap-title')?.focus();
+}
+function ordGapTitle(id, v) {
+  if (_ord?.gaps.has(id)) _ord.gaps.get(id).title = v;
+}
+// A wishlist book joins at the end as a missing book tied to it.
+function ordAddWish(sel) {
+  const w = bookWishlist.find(x => String(x.id) === sel.value);
+  sel.value = '';
+  if (!_ord || !w) return;
+  const id = `g:${++_ord.gapSeq}`;
+  _ord.gaps.set(id, { title: w.title || '', wish: w.id });
+  _ord.rows.push(id);
+  ordPaint();
+  const card = document.querySelector('#orderList .sed-card:last-child');
+  card?.scrollIntoView({ block: 'nearest' });
+  card?.querySelector('.sed-moves button:not([disabled])')?.focus();
 }
 
 function ordMove(i, by) {
@@ -430,12 +525,13 @@ function ordEditPlace(i) {
 }
 
 // Books in publication order, then the stories already in the order, in
-// series order, to be moved where they go.
+// series order, then the missing books, to be moved where they go.
 function ordFromPublication() {
   if (!_ord) return;
   const stories = new Set(_ord.rows.filter(id => typeof id === 'string'));
   _ord.rows = [...publicationOrder(seriesBooksOf(_ord.key)).map(b => b.id),
-    ...seriesStoryItems(_ord.key).filter(it => stories.has(it.id)).map(it => it.id)];
+    ...seriesStoryItems(_ord.key).filter(it => stories.has(it.id)).map(it => it.id),
+    ..._ord.rows.filter(isGapId)];
   ordPaint();
 }
 
@@ -460,19 +556,40 @@ function placeFields(r, want, to) {
   return { customOrders: customOrdersOf(next), customOrder: null };
 }
 
+// The `orderGaps` of book b once the order being arranged holds `gaps`
+// (on `host` only) under its key `to` -> the field, or undefined if unchanged.
+function gapFields(b, gaps, host, toKey) {
+  const now = normalizeOrderGaps(b.orderGaps), next = { ...(now || {}) };
+  delete next[_ord.mode];
+  if (b.id === host && gaps.length) next[toKey] = gaps;
+  const out = normalizeOrderGaps(next);
+  return JSON.stringify(out) === JSON.stringify(now) ? undefined : out;
+}
+
 // Writes a place for every book of the series and every story in the order
 // (1, 2, 3…), and none for the rest, or for all when clearing; under the name
-// `to` for a custom order; only records whose places changed are saved, so
-// only they sync.
+// `to` for a custom order; the missing books on the order's first book; only
+// records whose places changed are saved, so only they sync.
 // -> { changed, hosts: ids of anthologies whose stories changed }
 function writeOrder(places, to) {
   const { key } = _ord;
+  const toKey = isCustom(_ord.mode) ? customMode(to || customName(_ord.mode)) : _ord.mode;
+  const gaps = [...places].filter(([id]) => isGapId(id)).map(([id, place]) => {
+    const g = _ord.gaps.get(id) || {}, w = gapWish(g);
+    // A tied row keeps the wishlist's title too, for when the item leaves the wishlist.
+    return { place, title: seriesText(w ? w.title : g.title || ''), ...(w ? { wish: w.id } : {}) };
+  });
+  const host = [...places].sort((a, b) => a[1] - b[1]).find(([id]) => typeof id === 'number')?.[0];
   let changed = 0;
   const hosts = [];
   for (let i = 0; i < books.length; i++) {
     const b = books[i];
     let next = {};
-    if (seriesKey(splitSeries(b.series).name) === key) next = placeFields(b, places.get(b.id) || null, to) || {};
+    if (seriesKey(splitSeries(b.series).name) === key) {
+      next = placeFields(b, places.get(b.id) || null, to) || {};
+      const g = gapFields(b, gaps, host, toKey);
+      if (g !== undefined) next.orderGaps = g;
+    }
     if ((b.stories || []).length) {
       let moved = false;
       const stories = b.stories.map((st, j) => {
@@ -533,6 +650,55 @@ function ordClear() {
 
 function handleOrderBackdrop(e) {
   if (e.target === document.getElementById('orderModal')) leaveOrderArranger();
+}
+
+// Book `id` (changed in `arr`) was in the series of `was` and is no longer:
+// its missing-book rows go to another book of that series, so leaving the
+// series does not lose them. -> true if they moved.
+function handOverOrderGaps(arr, was, id) {
+  if (!was?.orderGaps) return false;
+  const key = seriesKey(splitSeries(was.series).name);
+  const me = arr.find(b => b.id === id);
+  if (me && seriesKey(splitSeries(me.series).name) === key) return false;
+  const j = arr.findIndex(b => b.id !== id && b.series && seriesKey(splitSeries(b.series).name) === key);
+  if (j < 0) return false;
+  const merged = { ...(arr[j].orderGaps || {}) };
+  for (const [m, list] of Object.entries(was.orderGaps)) merged[m] = [...(merged[m] || []), ...list];
+  arr[j] = normalizeBook({ ...arr[j], orderGaps: merged });
+  return true;
+}
+
+// Wishlist item `wishId` was moved into the library as `book`: every order
+// row tied to it gives its place to the book when the book is in that
+// row's series, and otherwise is kept as a plain missing book. -> how many
+// rows the book took (the caller saves).
+function placeWishedBook(wishId, book) {
+  let took = 0;
+  for (let i = 0; i < books.length; i++) {
+    const host = books[i];
+    if (!host.orderGaps || !Object.values(host.orderGaps).some(l => l.some(g => g.wish === wishId))) continue;
+    const same = !!book?.series && seriesKey(splitSeries(book.series).name) === seriesKey(splitSeries(host.series).name);
+    const gaps = {}, place = {};
+    for (const [m, list] of Object.entries(host.orderGaps)) {
+      gaps[m] = list.flatMap(g => {
+        if (g.wish !== wishId) return [g];
+        if (same && !place[m]) { place[m] = g.place; return []; }
+        const { wish, ...plain } = g;
+        return [plain];
+      });
+    }
+    books[i] = normalizeBook({ ...host, orderGaps: gaps });
+    const j = books.findIndex(b => b.id === book?.id);
+    if (j < 0 || !Object.keys(place).length) continue;
+    const b = books[j], named = { ...(b.customOrders || {}) }, next = {};
+    for (const [m, p] of Object.entries(place)) {
+      if (m === 'chrono') next.chronoOrder = p; else named[customName(m)] = p;
+      took++;
+    }
+    if (Object.keys(named).length) next.customOrders = named;
+    books[j] = normalizeBook({ ...b, ...next });
+  }
+  return took;
 }
 
 dragList('#orderList .sed-handle', () => !!_ord, ids => { _ord.rows = ids; ordPaint(); });

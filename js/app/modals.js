@@ -92,6 +92,10 @@ function gotWishlistItem(id) {
     set('f-title', w.title); set('f-author', w.creator); set('f-notes', w.notes);
     if (w.isbn) fillBookCopy({ isbn: cleanIsbn(w.isbn) });
     setLinksField('f', w.links || []);
+    // Held as a missing book in a series' reading order: that series, so the
+    // book takes the row's place on save (reading-orders.js placeWishedBook).
+    const held = books.find(b => b.series && Object.values(b.orderGaps || {}).some(l => l.some(g => g.wish === id)));
+    if (held) set('f-series', splitSeries(held.series).name);
     document.getElementById('modalTitle').textContent = MOVE_TITLE;
   } else if (kind === 'media') {
     openMediaModal(null);
@@ -113,10 +117,17 @@ function gotWishlistItem(id) {
 }
 
 // After a successful add on `kind`'s form.
-function completeWishlistMove(kind) {
+// `added`: the book the form just saved, which takes the place of any
+// reading-order row standing for the wishlist item (reading-orders.js).
+function completeWishlistMove(kind, added) {
   const move = _wishlistMove;
   if (!move || move.kind !== kind) return;
   _wishlistMove = null;
+  if (kind === 'books') {
+    const before = JSON.stringify(books.map(b => b.orderGaps || null));
+    placeWishedBook(move.id, added);
+    if (JSON.stringify(books.map(b => b.orderGaps || null)) !== before) save();
+  }
   bookWishlist = bookWishlist.filter(w => w.id !== move.id);
   saveWishlist();
   flashBanner(`Moved “${move.title}” from your wishlist into your library.`);
@@ -213,20 +224,25 @@ function saveBook() {
   // Only a Read book has one; normalizeBook enforces the same.
   const finished = status === 'read' ? document.getElementById('f-finished').value.trim() : '';
 
+  let added = null;
   if (editingId !== null) {
     const i = books.findIndex(b => b.id === editingId);
     if (i !== -1) {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
+      const was = books[i];
       books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, subtitle, year, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
-        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null }) });
+        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null, orderGaps: null }) });
+      // Its missing-book rows in the old series' orders stay with that series.
+      if (!sameSeries) handOverOrderGaps(books, was, editingId);
     }
   } else {
-    books.push(normalizeBook({ id: newId(), title, subtitle, year, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
+    added = normalizeBook({ id: newId(), title, subtitle, year, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links });
+    books.push(added);
   }
 
   save();
-  if (editingId === null) completeWishlistMove('books');
+  if (editingId === null) completeWishlistMove('books', added);
   closeModal();
   render();
   return true;

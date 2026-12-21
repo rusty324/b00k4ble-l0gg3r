@@ -1023,7 +1023,10 @@ const bookAsins = b => dupMemoized('asin', b, () => new Set([...(b.copies || [])
 // `customOrders` holds a place in each named custom order, { name: place };
 // `customOrder` is the one place a book held before orders had names (the
 // order "Custom"), read until the arranger next writes the book.
-const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder', 'customOrders'];
+// `orderGaps` holds the rows for books not in the library (a missing book
+// kept in its place), by order: { 'chrono' | 'custom:<name>': [{ place, title, wish? }] },
+// wish the id of the wishlist item it stands for.
+const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder', 'customOrders', 'orderGaps'];
 
 // { name: place } with tidy names and positive places, keys sorted (sync
 // compares a field as JSON) -> null when none.
@@ -1033,6 +1036,23 @@ function normalizeCustomOrders(v) {
   for (const [k, p] of Object.entries(v)) {
     const name = seriesText(k).slice(0, 60), n = Number(p);
     if (name && p != null && p !== '' && Number.isFinite(n) && n > 0) out[name] = n;
+  }
+  const keys = Object.keys(out).sort();
+  return keys.length ? Object.fromEntries(keys.map(k => [k, out[k]])) : null;
+}
+
+// { order: [{ place, title }] } with known order keys, positive places, tidy
+// titles, each list by place and keys sorted -> null when none.
+function normalizeOrderGaps(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [k, list] of Object.entries(v)) {
+    const key = k === 'chrono' ? k : k.startsWith('custom:') && seriesText(k.slice(7)) ? 'custom:' + seriesText(k.slice(7)).slice(0, 60) : '';
+    if (!key || !Array.isArray(list)) continue;
+    const rows = list.filter(g => g && Number.isFinite(Number(g.place)) && Number(g.place) > 0)
+      .map(g => ({ place: Number(g.place), title: String(g.title ?? '').trim().slice(0, 200),
+        ...(Number.isFinite(Number(g.wish)) && Number(g.wish) > 0 ? { wish: Number(g.wish) } : {}) }));
+    if (rows.length) out[key] = [...(out[key] || []), ...rows].sort((a, b) => a.place - b.place);
   }
   const keys = Object.keys(out).sort();
   return keys.length ? Object.fromEntries(keys.map(k => [k, out[k]])) : null;
@@ -1111,6 +1131,8 @@ function normalizeBook(b) {
   }
   const named = series ? normalizeCustomOrders(b.customOrders) : null;
   if (named) book.customOrders = named; else delete book.customOrders;
+  const gaps = series ? normalizeOrderGaps(b.orderGaps) : null;
+  if (gaps) book.orderGaps = gaps; else delete book.orderGaps;
   return book;
 }
 
