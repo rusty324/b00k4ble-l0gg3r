@@ -13,6 +13,10 @@
 // already saved also carries `was` (its series then) and its reading-order places. A paste box takes a whole contents list.
 
 let _stories = [];
+// Whether this form has already put Anthology in the book's genres. Once per
+// opening, and never for a book that came in with stories: a pill the user
+// took off stays off when they add another story.
+let _anthologyTagged = false;
 
 function setStories(stories) {
   _stories = (stories || []).map(st => {
@@ -20,6 +24,7 @@ function setStories(stories) {
     return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read,
       was: sp.name, chronoOrder: st.chronoOrder, customOrder: st.customOrder, customOrders: st.customOrders };
   });
+  _anthologyTagged = _stories.length > 0;
   const box = document.getElementById('f-stories-paste');
   if (box) { box.value = ''; box.hidden = true; }
   document.getElementById('f-stories-paste-go')?.setAttribute('hidden', '');
@@ -102,8 +107,18 @@ function parentStorySeries() {
   return val('f-subseries') || val('f-series');
 }
 
+// The first story added to a book gives it the genre Anthology, as a pill the
+// user can see and take off before saving (in the library's own spelling, if
+// it has one; nothing if the book already has it).
+function tagAnthology() {
+  if (_anthologyTagged) return;
+  _anthologyTagged = true;
+  addGenreValues('f-genre', ['Anthology']);
+}
+
 function addStory() {
   _stories.push({ title: '', author: '', name: parentStorySeries(), number: '', book: false, read: false });
+  tagAnthology();
   renderStories();
   document.querySelector(`#f-stories [data-story="${_stories.length - 1}"] [data-field="title"]`)?.focus();
 }
@@ -143,6 +158,7 @@ function addPastedStories() {
   const rows = parseStoryLines(box.value);
   if (!rows.length) { box.focus(); return; }
   _stories.push(...rows);
+  tagAnthology();
   box.value = ''; box.hidden = true;
   document.getElementById('f-stories-paste-go').setAttribute('hidden', '');
   renderStories();
