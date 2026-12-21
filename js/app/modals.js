@@ -129,6 +129,8 @@ function gotWishlistItem(id) {
   // Set after the open* call, which resets the form state this lives beside.
   _wishlistMove = { id, kind, title: w.title };
   paintDup(kind);              // already in the library? say so before the save
+  // A Goodreads link fills in the rest of the book, then goes (goodreads-fill.js).
+  if (kind === 'books') fillFromGoodreads(w.links, w.title, w.creator);
 }
 
 // After a successful add on `kind`'s form.
@@ -142,6 +144,10 @@ function completeWishlistMove(kind, added) {
     const before = JSON.stringify(books.map(b => b.orderGaps || null));
     placeWishedBook(move.id, added);
     if (JSON.stringify(books.map(b => b.orderGaps || null)) !== before) save();
+    // The description found through a Goodreads link: derived data, kept
+    // locally like any found blurb (blurbs.js).
+    if (move.blurb && added && !added.blurb) setBlurb('books', added.id,
+      { blurb: move.blurb.text, blurbSource: move.blurb.source, blurbUrl: move.blurb.url }, BLURB_SAVE_LOCAL);
   }
   bookWishlist = bookWishlist.filter(w => w.id !== move.id);
   saveWishlist();
