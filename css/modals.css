@@ -643,5 +643,13 @@ img.vol-row-tile { object-fit: cover; }
 .gh-log-when { font-variant-numeric: tabular-nums; opacity: .75; }
 .gh-log-shrank { color: var(--coral-600); }
 .gh-version .btn { margin-left: 6px; }
-.gh-restore-preview p { margin: 4px 0; }
+.gh-restore-preview p { margin: 4px 0; font-size: 14px; }
+/* A <label>: undo the uppercased form-label look */
+.gh-restore-keep { text-transform: none; letter-spacing: normal; font-size: 14px; color: var(--text); margin: 6px 0; }
+.gh-restore-actions { flex-wrap: wrap; }
+.gh-restore-actions .btn { white-space: normal; }
+.gh-restore-progress { margin: 10px 0 4px; }
+.gh-restore-progress progress { width: 100%; height: 8px; accent-color: var(--owned); }
+.gh-restore-progress p { margin: 4px 0; }
+.gh-restore-failed p { color: var(--coral-600); }
 .order-actions { flex-wrap: wrap; }
