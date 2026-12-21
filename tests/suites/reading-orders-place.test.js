@@ -128,5 +128,5 @@ async function open(browser, viewport, mobile, list = BOOKS) {
     await ctx.close();
   }
   await browser.close();
-  finish();
+  process.exit(finish() ? 1 : 0);
 })().catch(crash);
