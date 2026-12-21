@@ -368,12 +368,33 @@ function foldPunct(s) {
 // spelling finds either.
 const searchFold = s => foldPunct(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Punctuation a search may leave out. Kept, because dropping them changes
+// what is asked for: "#" ("#1" is a place in a series, "1" is in every ISBN)
+// and a decimal point ("#1.5" is not "#15").
+const SEARCH_PUNCT = /(\d\.(?=\d))|(?!#)\p{P}/gu;
+const dropPunct = (s, to) => s.replace(SEARCH_PUNCT, (m, decimal) => decimal || to);
+// Folded text with its punctuation closed up ("survivor's" → "survivors",
+// "j. r. r." → "jrr") and opened out ("spider-man" → "spider man"): people
+// type either.
+const punctClosed = s => dropPunct(s.replace(/(^|[^\p{L}\p{N}])(\p{L}\.(?:\s+\p{L}\.)+)/gu,
+  (m, before, initials) => before + initials.replace(/\s+/g, '')), '');
+const punctOpened = s => dropPunct(s, ' ').replace(/\s+/g, ' ').trim();
+
 // Whether every word of the query appears somewhere in the text, in any
 // order, together or apart: "dresden butcher" finds Storm Front by its
-// series and author. An empty query matches everything.
+// series and author. Punctuation missing from either side is no mismatch:
+// "survivors quest" finds Survivor's Quest. A word that is only punctuation
+// ("&") counts only when the query has nothing else. An empty query matches
+// everything.
 function matchesAll(haystack, query) {
   const text = searchFold(haystack);
-  return searchFold(query).split(/\s+/).filter(Boolean).every(w => text.includes(w));
+  const words = searchFold(query).split(/\s+/).filter(Boolean);
+  const worded = words.filter(w => punctClosed(w));
+  if (!worded.length) return words.every(w => text.includes(w));
+  let closed, opened;
+  return worded.every(w => text.includes(w)
+    || (closed ??= punctClosed(text)).includes(punctClosed(w))
+    || (opened ??= punctOpened(text)).includes(punctOpened(w)));
 }
 // Two names that mean the same thing — series, genre, author, DLC: case,
 // spacing and typographic punctuation aside.
