@@ -204,23 +204,30 @@ function openOrderArranger(key, mode) {
   const list = seriesBooksOf(key);
   const name = seriesSpellings().get(key) || splitSeries(list[0]?.series).name || storySeriesName(key);
   const { items, placed } = arrangedOrder(key, mode);
-  _ord = { key, mode, name, rows: items.map(it => it.id), placed };
+  _ord = { key, mode, name, rows: items.map(it => it.id), placed, start: JSON.stringify(items.map(it => it.id)) };
   const title = mode === 'chrono' ? 'Chronological order' : 'Custom order';
   document.getElementById('orderBody').innerHTML = `
     <div class="modal-title" id="orderTitle">${title}: ${esc(name)}</div>
-    <p class="hint">Drag a book by its handle, or use ↑ ↓, to put it in its place. Saved with your library, so every device gets it.</p>
+    <p class="hint">Drag a book by its handle, use ↑ ↓ (⇈ ⇊ for the top and bottom), or tap its number and type a new one, to put it in its place. Only Save keeps it, and it is saved with your library, so every device gets it.</p>
     <ol class="sed-list" id="orderList"></ol>
     <div id="orderStories"></div>
     <div class="detail-actions order-actions">
       <button type="button" class="btn" onclick="ordFromPublication()">Start from publication order</button>
       ${placed ? `<button type="button" class="btn btn-danger" onclick="ordClear()">Clear</button>` : ''}
       <span class="detail-spacer"></span>
-      <button type="button" class="btn" onclick="closeOrderArranger()">Cancel</button>
+      <button type="button" class="btn" onclick="leaveOrderArranger()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="saveOrderArranger()">Save</button>
     </div>`;
   ordPaint();
   document.getElementById('orderModal').classList.add('open');
   document.querySelector('#orderList .sed-moves button:not([disabled])')?.focus();
+}
+
+// Only Save saves. Leaving any other way (Cancel, Escape, a tap outside)
+// with the order changed asks first, so a stray tap does not lose the work.
+function leaveOrderArranger() {
+  if (_ord && JSON.stringify(_ord.rows) !== _ord.start && !confirm('Leave without saving? Your changes to this order will be lost.')) return;
+  closeOrderArranger();
 }
 
 function closeOrderArranger() {
@@ -250,7 +257,7 @@ function ordPaint() {
     const meta = it.story ? storyOrderMeta(it) : [orderPlace(b), b.year].filter(Boolean).join(' · ');
     return `<li class="sed-card${it.story ? ' is-story' : ''}" data-id="${esc(String(id))}">
       <button type="button" class="sed-handle" aria-label="Drag to reorder" title="Drag to reorder">⠿</button>
-      <span class="sed-num">${i + 1}</span>
+      <button type="button" class="sed-num order-num" onclick="ordEditPlace(${i})" aria-label="Place ${i + 1}: ${esc(title)}. Type a new place" title="Type a new place">${i + 1}</button>
       <div class="sed-main">
         <div class="sed-title">${esc(title)}</div>
         ${meta ? `<div class="order-meta">${esc(meta)}</div>` : ''}
@@ -258,6 +265,10 @@ function ordPaint() {
       <div class="sed-moves">
         <button type="button" class="btn btn-sm" onclick="ordMove(${i}, -1)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(title)} up">↑</button>
         <button type="button" class="btn btn-sm" onclick="ordMove(${i}, 1)" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(title)} down">↓</button>
+      </div>
+      <div class="sed-moves order-ends">
+        <button type="button" class="btn btn-sm" onclick="ordMoveTo(${i}, 0)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(title)} to the top" title="Move to the top">⇈</button>
+        <button type="button" class="btn btn-sm" onclick="ordMoveTo(${i}, ${n - 1})" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(title)} to the bottom" title="Move to the bottom">⇊</button>
       </div>
       ${it.story ? `<button type="button" class="btn btn-sm order-drop" onclick="ordDropStory(${i})" aria-label="Take ${esc(title)} out of this order" title="Take out of this order">&times;</button>` : ''}
     </li>`;
@@ -297,6 +308,49 @@ function ordMove(i, by) {
   const card = document.querySelector(`#orderList .sed-card:nth-child(${j + 1})`);
   const btn = card?.querySelector(`.sed-moves button:nth-child(${by < 0 ? 1 : 2})`);
   (btn && !btn.disabled ? btn : card?.querySelector('.sed-moves button:not([disabled])'))?.focus();
+}
+
+// Row i straight to place j (0-based): the top and bottom buttons, and a
+// place typed over a row's number. Focus stays with the row that moved.
+function ordMoveTo(i, j, focusPlace) {
+  const rows = _ord?.rows;
+  if (!rows || i < 0 || i >= rows.length) return;
+  j = Math.min(Math.max(j, 0), rows.length - 1);
+  rows.splice(j, 0, ...rows.splice(i, 1));
+  ordPaint();
+  const card = document.querySelector(`#orderList .sed-card:nth-child(${j + 1})`);
+  card?.scrollIntoView({ block: 'nearest' });
+  (focusPlace ? card?.querySelector('.order-num') : card?.querySelector('.order-ends button:not([disabled])'))?.focus();
+}
+
+// A row's number turns into a box to type its new place in: Enter (or
+// leaving the box) moves the row there, Escape leaves it where it was. A
+// place past either end means that end; anything not a number, no move.
+function ordEditPlace(i) {
+  const num = document.querySelector(`#orderList .sed-card:nth-child(${i + 1}) .order-num`);
+  if (!_ord || !num) return;
+  const n = _ord.rows.length;
+  const box = document.createElement('input');
+  Object.assign(box, { type: 'text', inputMode: 'numeric', value: String(i + 1), className: 'plain order-num-input', autocomplete: 'off' });
+  box.setAttribute('enterkeyhint', 'done');
+  box.setAttribute('aria-label', `New place for row ${i + 1}, 1 to ${n}`);
+  let done = false;
+  const finish = move => {
+    if (done || !_ord) return;
+    done = true;
+    const to = parseInt(box.value, 10);
+    if (move && Number.isFinite(to) && to - 1 !== i) return ordMoveTo(i, to - 1, true);
+    ordPaint();
+    document.querySelector(`#orderList .sed-card:nth-child(${i + 1}) .order-num`)?.focus();
+  };
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  box.addEventListener('blur', () => finish(true));
+  num.replaceWith(box);
+  box.focus();
+  box.select();
 }
 
 // Books in publication order, then the stories already in the order, in
@@ -367,7 +421,7 @@ function ordClear() {
 }
 
 function handleOrderBackdrop(e) {
-  if (e.target === document.getElementById('orderModal')) closeOrderArranger();
+  if (e.target === document.getElementById('orderModal')) leaveOrderArranger();
 }
 
 dragList('#orderList .sed-handle', () => !!_ord, ids => { _ord.rows = ids; ordPaint(); });
@@ -389,6 +443,7 @@ document.addEventListener('click', e => {
 // Escape closes the arranger first: it sits over the phone sheet.
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !document.getElementById('orderModal')?.classList.contains('open')) return;
+  if (e.target.classList?.contains('order-num-input')) return; // the place box's own Escape: undo the edit, keep the arranger
   e.stopImmediatePropagation();
-  closeOrderArranger();
+  leaveOrderArranger();
 }, true);
