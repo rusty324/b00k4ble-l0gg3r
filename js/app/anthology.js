@@ -9,14 +9,16 @@
 // view, which lists the stories of a series that live in anthologies.
 //
 // Rows: _stories = [{ title, author, name, number, book, read }], name/number
-// being the two halves of the story's series, book/read its two ticks. A paste box takes a whole contents list.
+// being the two halves of the story's series, book/read its two ticks; a story
+// already saved also carries `was` (its series then) and its reading-order places. A paste box takes a whole contents list.
 
 let _stories = [];
 
 function setStories(stories) {
   _stories = (stories || []).map(st => {
     const sp = splitSeries(st.series);
-    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read };
+    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read,
+      was: sp.name, chronoOrder: st.chronoOrder, customOrder: st.customOrder };
   });
   const box = document.getElementById('f-stories-paste');
   if (box) { box.value = ''; box.hidden = true; }
@@ -38,7 +40,10 @@ function storiesForSave() {
   const spell = storySeriesSpellings();
   return normalizeStories(_stories.map(st => {
     const name = spell.get(textKey(st.name)) || st.name.trim();
-    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read };
+    // Its places in reading orders stay while it stays in the same series.
+    const keep = st.was && seriesKey(st.was) === seriesKey(name);
+    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read,
+      ...(keep ? { chronoOrder: st.chronoOrder, customOrder: st.customOrder } : {}) };
   }));
 }
 

@@ -475,6 +475,9 @@ function normalizeStories(raw) {
     if (series) story.series = series;
     if (s.book === true) story.book = true;
     if (s.read === true) story.read = true;
+    // Its place in its series' arranged reading orders (reading-orders.js),
+    // as a book holds one: only while it is in a series.
+    if (series) for (const k of ['chronoOrder', 'customOrder']) { const n = Number(s[k]); if (s[k] != null && s[k] !== '' && Number.isFinite(n) && n > 0) story[k] = n; }
     out.push(story);
   }
   return out;

@@ -343,7 +343,7 @@ function dragList(handles, active, onDrop) {
     card.classList.remove('sed-dragging');
     card.style.transform = '';
     if (!active()) return;
-    onDrop([...card.parentElement.querySelectorAll('[data-id]')].map(c => Number(c.dataset.id)));
+    onDrop([...card.parentElement.querySelectorAll('[data-id]')].map(c => /^-?\d+$/.test(c.dataset.id) ? Number(c.dataset.id) : c.dataset.id));
   };
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);
