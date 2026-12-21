@@ -2,6 +2,21 @@
 // books, wishlist, media, and games (including the store-link
 // autofill). Split out of app.js.
 
+// An edit form's header names what it edits ("Edit book – Dune"), so the
+// Details, Copies and other form tabs never leave you unsure which item is
+// open. The name sits in its own span (lighter, allowed to wrap) and is set as
+// text, never HTML. Add forms set the header's textContent, which clears it.
+function setEditHeader(headerId, label, name) {
+  const h = document.getElementById(headerId);
+  h.textContent = label;
+  name = (name || '').trim();
+  if (!name) return;
+  const span = document.createElement('span');
+  span.className = 'modal-title-name';
+  span.textContent = ' – ' + name;
+  h.append(span);
+}
+
 // ─── BOOK MODAL ───────────────────────────────────────────────────────
 function openAddModal() {
   editingId     = null;
@@ -39,7 +54,7 @@ function openEditModal(id) {
   editingId     = id;
   currentRating = b.rating || 0;
 
-  document.getElementById('modalTitle').textContent = 'Edit book';
+  setEditHeader('modalTitle', 'Edit book', b.title);
   document.getElementById('f-title').value  = b.title;
   document.getElementById('f-subtitle').value = b.subtitle || '';
   document.getElementById('f-year').value = b.year || '';
@@ -487,7 +502,7 @@ function openMediaModal(id) {
     if (!m) return;
     mediaEditingId = id;
     mediaRating    = m.rating || 0;
-    document.getElementById('mediaModalTitle').textContent = 'Edit title';
+    setEditHeader('mediaModalTitle', 'Edit title', m.title);
     document.getElementById('m-title').value = m.title || '';
     document.getElementById('m-year').value  = m.year  || '';
     setGenreValues('m-genre', m.genre);
@@ -1022,7 +1037,7 @@ function openGameModal(id) {
     if (!g) return;
     gameEditingId = id;
     gameRating    = g.rating || 0;
-    document.getElementById('gameModalTitle').textContent = 'Edit game';
+    setEditHeader('gameModalTitle', 'Edit game', g.title);
     document.getElementById('g-title').value    = g.title || '';
     document.getElementById('g-year').value     = g.year  || '';
     setGenreValues('g-genre', g.genre);
