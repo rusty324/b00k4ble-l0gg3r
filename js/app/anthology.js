@@ -187,8 +187,8 @@ function storiesLine(b) {
   return `Anthology · ${n} stor${n === 1 ? 'y' : 'ies'}${read ? ` · ${read} read` : ''}`;
 }
 
-// "Also in": the anthologies with a story in this book's series, for a
-// book's detail sheet — each opens that anthology.
+// "Series stories in anthologies": other stories in this book's series that
+// live in anthologies, for a book's detail sheet — each opens that anthology.
 function anthologiesOfBook(b) {
   const sp = splitSeries(b.series);
   if (!sp.name) return '';
