@@ -383,14 +383,15 @@
     </div>
 
     <div class="form-group">
-      <label for="wl-links">Where I own this <span class="opt">(optional — one link per line)</span></label>
-      <textarea id="wl-links" class="links-input" placeholder="https://www.goodreads.com/book/show/…" oninput="previewLinks('wl')"></textarea>
+      <label for="wl-links-input">Links <span class="opt">(optional — where to read about it or buy it)</span></label>
+      <input type="text" class="plain" id="wl-links-input" inputmode="url" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+             placeholder="Paste a Goodreads or store link, press Enter…" onkeydown="linkPillKey(event, 'wl')" onpaste="linkPillPaste(event, 'wl')">
+      <div class="genre-pills link-pills" id="wl-links-pills"></div>
       <div class="links-row">
         <button type="button" class="btn btn-sm" id="wl-links-paste" onclick="pasteLink('wl')">Paste link</button>
         <span class="paste-msg" id="wl-links-msg"></span>
       </div>
-      <div class="hint">Copy the link from the service's own Share button, then tap Paste. On a phone it will usually open the app. An app link such as <code>youtube://</code> also works, but only where that app is installed.</div>
-      <div class="link-preview" id="wl-links-preview"></div>
+      <div class="hint">A Goodreads page, a store listing, a trailer: anywhere that describes it or sells it. Enter a link and it becomes a pill; tap a pill, then tap it again to remove it.</div>
     </div>
 
     <div class="form-group">
