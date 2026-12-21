@@ -539,3 +539,6 @@ select.sort-select { font-family: 'DM Sans', sans-serif; background: var(--surfa
 .order-arrange { min-height: 44px; }
 @media (max-width: 480px) { .order-pick { min-height: 44px; padding: 0 10px; } .order-bar-label { display: none; } }
 .order-row.is-story .order-title { font-style: italic; }
+/* A missing book: a place, not a link. */
+.order-row.is-gap .order-title { color: var(--text-muted); font-style: italic; cursor: default; }
+.order-row.is-gap .order-title:hover { text-decoration: none; }

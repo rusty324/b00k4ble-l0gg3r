@@ -102,8 +102,11 @@ function bulkApply(fn, message) {
   let n = 0;
   for (let i = 0; i < arr.length; i++) {
     if (!ids.has(arr[i].id)) continue;
-    const next = fn({ ...arr[i] });
+    const was = arr[i];
+    const next = fn({ ...was });
     arr[i] = BULK_NORMALIZE[kind](next);
+    // A book taken out of its series leaves its missing-book rows to the series.
+    if (kind === 'books') handOverOrderGaps(arr, was, was.id);
     n++;
   }
   BULK_SAVE[kind]();
