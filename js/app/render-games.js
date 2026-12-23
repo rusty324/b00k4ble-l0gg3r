@@ -88,6 +88,7 @@ function renderGames(listOnly = false) {
       case 'title-asc':   return titleSortKey(a.title).localeCompare(titleSortKey(b.title));
       case 'title-desc':  return titleSortKey(b.title).localeCompare(titleSortKey(a.title));
       case 'rating-desc': return (b.rating || 0) - (a.rating || 0);
+      case 'copies-desc': return byCopies(a, b);
       case 'added-asc':   return a.id - b.id;
       default:            return b.id - a.id; // added-desc
     }
@@ -114,6 +115,7 @@ function renderGames(listOnly = false) {
     <option value="title-asc"${gameSort==='title-asc'?' selected':''}>Title A–Z</option>
     <option value="title-desc"${gameSort==='title-desc'?' selected':''}>Title Z–A</option>
     <option value="rating-desc"${gameSort==='rating-desc'?' selected':''}>Rating ↓</option>
+    <option value="copies-desc"${gameSort==='copies-desc'?' selected':''}>Most copies</option>
   </select>`;
 
   const toolbar = `<div style="margin-bottom:1rem">
