@@ -46,6 +46,14 @@ const J = JSON.stringify;
     J(MB) === J({ 'Star Wars From a Certain Point of View': 114, 'The Annotated Sword of Shannara: 35th Anniversary Edition': 115 }), J(MB));
   check('…and written to maybe-books.json to import if they are new after all',
     J(r['maybe-books.json'].items.map(b => b.title).sort()) === J(Object.keys(MB).sort()));
+  check('"Series: Title" is the app\'s bare title by the same author ("Thrawn Ascendancy I: Chaos Rising" is "Chaos Rising")',
+    !NB['Thrawn Ascendancy I: Chaos Rising'] && !('Thrawn Ascendancy I: Chaos Rising' in MB));
+  const A2 = r.answered;
+  check('with matches.json: a title marked the same is matched, one marked different is new, and neither is a maybe',
+    A2.status === 0 && J(A2.maybe) === J([]) && A2.new.includes('The Annotated Sword of Shannara: 35th Anniversary Edition') &&
+    !A2.new.includes('Star Wars From a Certain Point of View'), J(A2));
+  check('…an answer naming a book the app lacks is flagged, and the book stays new; the file is left in place',
+    A2.review.some(w => /Nonexistent Book/.test(w)) && A2.new.includes('Dune Messiah') && A2.matches_kept === true, J(A2.review));
   check('"Dune Messiah" is not "Dune": a new book', !!NB['Dune Messiah'] && !('Dune Messiah' in MB));
   check('Vol. 1 and Vol. 2 stay two books', NB['One-Punch Man, Vol. 1'].series === 'One-Punch Man #1' && NB['One-Punch Man, Vol. 2'].series === 'One-Punch Man #2');
   check('an audiobook in CD1 / CD2 folders with an epub beside it is one book, both copies',
@@ -79,7 +87,7 @@ const J = JSON.stringify;
   check('the readable report says the same', /New books, to import from new-books\.json \(8\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
   check('it will not write inside a media folder', r.inside_status !== 0 && r.inside_written === false);
   check('with no exports, every book found is new; skipped folders give no films',
-    r.bare_status === 0 && r.bare_books.length === 17 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
+    r.bare_status === 0 && r.bare_books.length === 18 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
 
   check('--data reads books.json and media.json from a data repo folder, with the same result',
     r.data_status === 0 && r.data_same === true, `status ${r.data_status}`);

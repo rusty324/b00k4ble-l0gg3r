@@ -34,6 +34,16 @@ What it writes, in --out:
                      same author) without being sure: listed in the report
                      beside the book they resemble, and left out of
                      new-books.json. Import it only if they are new.
+
+Answers you give about those, kept in matches.json in --out (or --matches),
+are read on every scan, so a book you have settled is not asked about again:
+
+    {"same":      {"The Old Guard (2017), Book 2": 11083343145},
+     "different": ["Rivers of London: Here Be Dragons (2023), Issue 1"]}
+
+"same" maps a title as the scan shows it to the app book it is (its id, or
+its title); "different" marks a title as not the book it resembles, so it
+counts as new.
     new-media.json   Films and shows on the server that the app does not have.
                      Import each in the app on its tab (⋯ → Import). Import
                      only ever adds: it never changes a record you have.
@@ -144,6 +154,13 @@ def short_title_key(title):
     return title_key(head)
 
 
+def tail_title_key(title):
+    """The title after a series name and colon ("Thrawn Ascendancy I: Chaos Rising" → "chaos rising"), or ''."""
+    if ':' not in str(title or ''):
+        return ''
+    return title_key(re.sub(r'\s*\((?:1[89]|20)\d\d\)\s*', ' ', str(title).split(':', 1)[1]))
+
+
 def digits(s):
     return re.findall(r'\d+', fold(s))
 
@@ -178,7 +195,9 @@ class BookIndex:
       1. a shared ISBN or ASIN;
       2. the same title, and a shared author surname (or no author on one side);
       3. the same title before any subtitle, a shared surname, and the same
-         numbers in both full titles ("Vol. 1" is never "Vol. 2").
+         numbers in both full titles ("Vol. 1" is never "Vol. 2");
+      4. a "Series: Title" whose title, of two words or more, is the other's
+         whole title, and a shared surname.
     Those are sure. maybe() goes further, for a match to show you rather than
     act on, always with a shared surname: the same title before a subtitle
     where only one side has a number ("The Annotated Sword of Shannara" and
@@ -208,6 +227,11 @@ class BookIndex:
                 return rec
         for rec, other, full in self.by_short.get(short_title_key(title), []):
             if names and other and names & other and digits(full) == digits(title):
+                return rec
+        # "Series Name: Title" on one side, the bare title on the other.
+        tail = tail_title_key(title)
+        for rec, other, full in self.by_title.get(tail, []) if len(tail.split()) >= 2 else []:
+            if names and other and names & other:
                 return rec
         return None
 
@@ -740,14 +764,40 @@ def merge_scanned_books(found):
     return merged, dups
 
 
-def compare_books(scanned, app_books, new_id):
+def load_matches(path, problems):
+    """
+    Your answers about books the scan could not be sure of, as
+    {"same": {"<title as the scan shows it>": <app id or app title>},
+     "different": ["<title as the scan shows it>"]}.
+    """
+    if not path or not Path(path).exists():
+        return {}, set()
+    try:
+        with open(path, encoding='utf-8') as f:
+            doc = json.load(f)
+        same = {title_key(k): v for k, v in (doc.get('same') or {}).items()}
+        different = {title_key(t) for t in doc.get('different') or []}
+        return same, different
+    except (OSError, ValueError, AttributeError) as e:
+        problems.append(f'Could not read {path}: {e}')
+        return {}, set()
+
+
+def compare_books(scanned, app_books, new_id, same=None, different=frozenset()):
     idx = BookIndex()
+    by_app_id, by_app_title = {}, {}
     for b in app_books:
         idx.add(b, book_ids(b), b.get('title', ''), b.get('author', ''))
+        by_app_id[str(b.get('id'))] = b
+        by_app_title.setdefault(title_key(b.get('title', '')), b)
     new, add_copies, matched, review, add_ids_rows, maybe = [], [], set(), [], [], []
     for s in scanned:
-        hit = idx.find(book_ids(s), s['title'], s['author'])
-        likely = idx.maybe(s['title'], s['author']) if hit is None else None
+        told = (same or {}).get(title_key(s['title']))
+        hit = (by_app_id.get(str(told)) or by_app_title.get(title_key(str(told)))) if told is not None else None
+        if told is not None and hit is None:
+            review.append({'title': s['title'], 'why': f'matches.json names {told!r}, which is not in the app', 'files': s['files']})
+        hit = hit or idx.find(book_ids(s), s['title'], s['author'])
+        likely = idx.maybe(s['title'], s['author']) if hit is None and title_key(s['title']) not in different else None
         if likely is not None:
             matched.add(id(likely))
         if hit is None:
@@ -836,6 +886,9 @@ def main():
     ap.add_argument('--root', default='/mnt/media', help='The media folder (default /mnt/media)')
     for k in ('audiobooks', 'ebooks', 'movies', 'shows'):
         ap.add_argument(f'--{k}', metavar='PATH', help=f'The {k} folder (default <root>/{k}); "none" to skip it')
+    ap.add_argument('--matches', metavar='PATH',
+                    help='Your answers about close matches: {"same": {"<scanned title>": <app id or title>}, '
+                         '"different": ["<scanned title>"]} (default: matches.json in --out, when it exists)')
     ap.add_argument('--data', metavar='DIR',
                     help="A clone of the data repo's library folder (holding books.json and media.json): "
                          'reads both, in place of --books and --media')
@@ -871,6 +924,8 @@ def main():
         ap.error(f'none of audiobooks, ebooks, movies, shows found under {root}')
 
     out = Path(args.out).expanduser().resolve()
+    if args.matches is None and (out / 'matches.json').exists():
+        args.matches = str(out / 'matches.json')
     for k, p in folders.items():
         if out == p or p in out.parents:
             ap.error(f'--out must not be inside the {k} folder ({p}): its server would pick the files up')
@@ -918,7 +973,8 @@ def main():
     books_on = bool({'ebooks', 'audiobooks'} & set(folders))
     video_on = bool({'movies', 'shows'} & set(folders))
     new_books, add_copies, books_missing, review, add_ids_rows, maybe_books = \
-        compare_books(scanned_books, app_books, new_id) if books_on else ([], [], [], [], [], [])
+        compare_books(scanned_books, app_books, new_id, *load_matches(args.matches, problems)) \
+        if books_on else ([], [], [], [], [], [])
     new_media, add_seasons, media_missing = compare_media(videos, app_media, new_id, args.media_copy_format) if video_on else ([], [], [])
     # A film or show folder missing from only one side when the other folder was skipped is not news.
     media_missing = [m for m in media_missing if ('movies' if m['type'] == 'movie' else 'shows') in folders]
@@ -976,6 +1032,9 @@ def render_text(r, have_books, have_media):
     section('Possibly already in the app: left out of new-books.json (import maybe-books.json only if they are not)',
             r['maybeAlreadyInApp'],
             lambda m: f'{by(m["record"])}  ≈  {m["inApp"]["title"]} (id {m["inApp"]["id"]})')
+    if r['maybeAlreadyInApp']:
+        L.append('  Answer once in matches.json beside these files, and the next scan remembers:')
+        L.append('  {"same": {"<title on the left>": <id on the right>}, "different": ["<title on the left>"]}')
     section('New films and shows, to import from new-media.json', r['newMedia'],
             lambda m: f'{m["title"]}{" (" + m["year"] + ")" if m.get("year") else ""}  [{m["type"]}'
                       f'{", seasons " + compress(m["copies"][0]["seasons"]) if m["copies"][0].get("seasons") else ""}]')

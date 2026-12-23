@@ -54,18 +54,19 @@ INSERT INTO books VALUES
   (8, 'Star Wars From a Certain Point of View', '2024', '2017-10-03', 1, 'B/SW (8)'),
   (9, 'The Annotated Sword of Shannara: 35th Anniversary Edition', '2024', '2012-01-01', 1, 'TB/A (9)'),
   (10, 'The Darkness Compendium, Volume 2', '2024', '2019-01-01', 1, 'PH/D (10)'),
-  (11, 'Dune Messiah', '2024', '1969-01-01', 1, 'Frank Herbert/Dune Messiah (11)');
+  (11, 'Dune Messiah', '2024', '1969-01-01', 1, 'Frank Herbert/Dune Messiah (11)'),
+  (12, 'Thrawn Ascendancy I: Chaos Rising', '2024', '2020-01-01', 1, 'TZ/C (12)');
 INSERT INTO authors VALUES (1, 'Frank Herbert'), (2, 'William Gibson'), (3, 'Brandon Sanderson'), (4, 'X'), (5, 'ONE'),
-                           (6, 'Ben Blacker'), (7, 'Terry Brooks'), (8, 'Phil Hester');
+                           (6, 'Ben Blacker'), (7, 'Terry Brooks'), (8, 'Phil Hester'), (9, 'Timothy Zahn');
 INSERT INTO books_authors_link VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 1), (5, 5, 4), (6, 6, 5), (7, 7, 5),
-                                      (8, 8, 6), (9, 9, 7), (10, 10, 8), (11, 11, 1);
+                                      (8, 8, 6), (9, 9, 7), (10, 10, 8), (11, 11, 1), (12, 12, 9);
 INSERT INTO series VALUES (1, 'The Stormlight Archive'), (2, 'One-Punch Man');
 INSERT INTO books_series_link VALUES (1, 3, 1), (2, 6, 2), (3, 7, 2);
 INSERT INTO ratings VALUES (1, 8);
 INSERT INTO books_ratings_link VALUES (1, 2, 1);
 INSERT INTO data VALUES (1, 1, 'EPUB', 'Dune'), (2, 1, 'MOBI', 'Dune'), (3, 2, 'EPUB', 'n'), (4, 3, 'AZW3', 'w'),
                         (5, 4, 'EPUB', 'Dune'), (6, 6, 'CBZ', 'o'), (7, 7, 'CBZ', 'o'),
-                        (8, 8, 'EPUB', 's'), (9, 9, 'EPUB', 'a'), (10, 10, 'CBZ', 'd'), (11, 11, 'EPUB', 'm');
+                        (8, 8, 'EPUB', 's'), (9, 9, 'EPUB', 'a'), (10, 10, 'CBZ', 'd'), (11, 11, 'EPUB', 'm'), (12, 12, 'EPUB', 'c');
 INSERT INTO identifiers VALUES (1, 3, 'isbn', '978-0-7653-2635-5'), (2, 3, 'amazon', 'B003P2WO5E'),
                                (3, 1, 'isbn', '9780441013593'), (4, 2, 'isbn', '0441569595');
 ''')
@@ -133,6 +134,7 @@ books = [
     {'id': 113, 'title': 'Darkness Compendium Vol. 2', 'author': 'Paul Jenkins, Phil Hester', 'copies': [{'format': 'ebook'}]},
     {'id': 114, 'title': 'From a Certain Point of View: A New Hope', 'author': 'Ben Blacker, Glen Weldon', 'copies': [{'format': 'ebook'}]},
     {'id': 115, 'title': 'The Annotated Sword of Shannara', 'author': 'Terry Brooks', 'copies': [{'format': 'ebook'}]},
+    {'id': 116, 'title': 'Chaos Rising', 'author': 'Timothy Zahn', 'copies': [{'format': 'ebook'}]},
 ]
 media = [
     {'id': 200, 'title': 'The Matrix', 'type': 'movie', 'year': '1999', 'tmdbId': 603, 'copies': [{'format': 'bluray'}]},
@@ -167,6 +169,18 @@ for name in ('new-books.json', 'new-media.json', 'maybe-books.json', 'report.jso
     f = tmp / 'out' / name
     out[name] = json.loads(f.read_text()) if f.exists() else None
 out['report_txt'] = (tmp / 'out' / 'report.txt').read_text() if (tmp / 'out' / 'report.txt').exists() else ''
+
+# Your answers in matches.json (beside the results) are remembered
+(tmp / 'out' / 'matches.json').write_text(json.dumps({
+    'same': {'Star Wars From a Certain Point of View': 114, 'Dune Messiah': 'Nonexistent Book'},
+    'different': ['The Annotated Sword of Shannara: 35th Anniversary Edition']}))
+p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), '--out', str(tmp / 'out'))
+rep2 = json.loads((tmp / 'out' / 'report.json').read_text())
+out['answered'] = {'status': p.returncode,
+                   'new': [b['title'] for b in rep2['newBooks']],
+                   'maybe': [m['record']['title'] for m in rep2['maybeAlreadyInApp']],
+                   'review': [x['why'] for x in rep2['needsALook']],
+                   'matches_kept': (tmp / 'out' / 'matches.json').exists()}
 
 # Refuses to write inside a media folder
 p = run('--out', str(root / 'ebooks' / 'scan'))
