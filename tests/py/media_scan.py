@@ -50,15 +50,22 @@ INSERT INTO books VALUES
   (4, 'Dune', '2024', '1965-08-01', 1, 'Frank Herbert/Dune (4)'),
   (5, 'Empty Entry', '2024', '2000-01-01', 1, 'X/Empty Entry (5)'),
   (6, 'One-Punch Man, Vol. 1', '2024', '2015-01-01', 1, 'ONE/One-Punch Man, Vol. 1 (6)'),
-  (7, 'One-Punch Man, Vol. 2', '2024', '2015-01-01', 2, 'ONE/One-Punch Man, Vol. 2 (7)');
-INSERT INTO authors VALUES (1, 'Frank Herbert'), (2, 'William Gibson'), (3, 'Brandon Sanderson'), (4, 'X'), (5, 'ONE');
-INSERT INTO books_authors_link VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 1), (5, 5, 4), (6, 6, 5), (7, 7, 5);
+  (7, 'One-Punch Man, Vol. 2', '2024', '2015-01-01', 2, 'ONE/One-Punch Man, Vol. 2 (7)'),
+  (8, 'Star Wars From a Certain Point of View', '2024', '2017-10-03', 1, 'B/SW (8)'),
+  (9, 'The Annotated Sword of Shannara: 35th Anniversary Edition', '2024', '2012-01-01', 1, 'TB/A (9)'),
+  (10, 'The Darkness Compendium, Volume 2', '2024', '2019-01-01', 1, 'PH/D (10)'),
+  (11, 'Dune Messiah', '2024', '1969-01-01', 1, 'Frank Herbert/Dune Messiah (11)');
+INSERT INTO authors VALUES (1, 'Frank Herbert'), (2, 'William Gibson'), (3, 'Brandon Sanderson'), (4, 'X'), (5, 'ONE'),
+                           (6, 'Ben Blacker'), (7, 'Terry Brooks'), (8, 'Phil Hester');
+INSERT INTO books_authors_link VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 1), (5, 5, 4), (6, 6, 5), (7, 7, 5),
+                                      (8, 8, 6), (9, 9, 7), (10, 10, 8), (11, 11, 1);
 INSERT INTO series VALUES (1, 'The Stormlight Archive'), (2, 'One-Punch Man');
 INSERT INTO books_series_link VALUES (1, 3, 1), (2, 6, 2), (3, 7, 2);
 INSERT INTO ratings VALUES (1, 8);
 INSERT INTO books_ratings_link VALUES (1, 2, 1);
 INSERT INTO data VALUES (1, 1, 'EPUB', 'Dune'), (2, 1, 'MOBI', 'Dune'), (3, 2, 'EPUB', 'n'), (4, 3, 'AZW3', 'w'),
-                        (5, 4, 'EPUB', 'Dune'), (6, 6, 'CBZ', 'o'), (7, 7, 'CBZ', 'o');
+                        (5, 4, 'EPUB', 'Dune'), (6, 6, 'CBZ', 'o'), (7, 7, 'CBZ', 'o'),
+                        (8, 8, 'EPUB', 's'), (9, 9, 'EPUB', 'a'), (10, 10, 'CBZ', 'd'), (11, 11, 'EPUB', 'm');
 INSERT INTO identifiers VALUES (1, 3, 'isbn', '978-0-7653-2635-5'), (2, 3, 'amazon', 'B003P2WO5E'),
                                (3, 1, 'isbn', '9780441013593'), (4, 2, 'isbn', '0441569595');
 ''')
@@ -76,6 +83,10 @@ touch('audiobooks/Brandon Sanderson/The Stormlight Archive/Vol 2 - Words of Radi
 touch('audiobooks/Andy Weir/Project Hail Mary/CD1/t1.mp3'); touch('audiobooks/Andy Weir/Project Hail Mary/CD2/t1.mp3')
 touch('audiobooks/Andy Weir/Project Hail Mary/Project Hail Mary.epub')
 touch('audiobooks/Andy Weir/Artemis.m4b')   # a single-file book straight in its author folder
+# OpenAudible's folder names: title, ASIN (or ISBN-10), then the audio format
+touch('audiobooks/Edward Abbey/Desert Solitaire B006NT3LTE LC 64 22050 Stereo/a.m4b')
+touch('audiobooks/Nick Brokhausen/We Few 1977330894 LC 128 44100 Stereo/a.m4b')
+touch('audiobooks/The Great Courses/The History of Ancient Egypt/a.mp3')
 # "Store metadata with item": Audiobookshelf's metadata.json beside the audio
 touch('audiobooks/Andy Weir/Project Hail Mary/metadata.json',
       json.dumps({'title': 'Project Hail Mary', 'authors': ['Andy Weir'], 'narrators': ['Ray Porter'],
@@ -114,6 +125,14 @@ books = [
     {'id': 103, 'title': 'Snow Crash', 'author': 'Neal Stephenson', 'copies': [{'format': 'ebook'}]},
     # Physical only, not on the server: not worth a mention
     {'id': 104, 'title': 'Paper Only', 'author': 'A. Writer', 'copies': [{'format': 'physical'}]},
+    # Titles the server spells otherwise
+    {'id': 110, 'title': 'Desert Solitaire', 'subtitle': 'A Season in the Wilderness', 'author': 'Edward Abbey',
+     'copies': [{'format': 'physical'}, {'format': 'audio', 'asin': 'B006NT3LTE'}]},
+    {'id': 111, 'title': 'We Few', 'author': 'Nick Brokhausen', 'copies': [{'format': 'audio', 'asin': '1977330894'}]},
+    {'id': 112, 'title': 'The History of Ancient Egypt', 'author': 'Bob Brier, The Great Courses', 'copies': [{'format': 'audio'}]},
+    {'id': 113, 'title': 'Darkness Compendium Vol. 2', 'author': 'Paul Jenkins, Phil Hester', 'copies': [{'format': 'ebook'}]},
+    {'id': 114, 'title': 'From a Certain Point of View: A New Hope', 'author': 'Ben Blacker, Glen Weldon', 'copies': [{'format': 'ebook'}]},
+    {'id': 115, 'title': 'The Annotated Sword of Shannara', 'author': 'Terry Brooks', 'copies': [{'format': 'ebook'}]},
 ]
 media = [
     {'id': 200, 'title': 'The Matrix', 'type': 'movie', 'year': '1999', 'tmdbId': 603, 'copies': [{'format': 'bluray'}]},
@@ -144,7 +163,7 @@ p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), 
 out['status'], out['stderr'], out['stdout'] = p.returncode, p.stderr, p.stdout
 out['unchanged'] = tree_state() == before
 out['books_export_unchanged'] = json.loads((tmp / 'books.json').read_text())['items'] == books
-for name in ('new-books.json', 'new-media.json', 'report.json'):
+for name in ('new-books.json', 'new-media.json', 'maybe-books.json', 'report.json'):
     f = tmp / 'out' / name
     out[name] = json.loads(f.read_text()) if f.exists() else None
 out['report_txt'] = (tmp / 'out' / 'report.txt').read_text() if (tmp / 'out' / 'report.txt').exists() else ''

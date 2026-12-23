@@ -24,7 +24,7 @@ const J = JSON.stringify;
   const NM = Object.fromEntries(r['new-media.json'].items.map(m => [m.title, m]));
   const R = r['report.json'];
   check('new books are only those the app lacks',
-    J(Object.keys(NB).sort()) === J(['Artemis', 'Ex-Heroes', 'One-Punch Man, Vol. 1', 'One-Punch Man, Vol. 2', 'Project Hail Mary', 'The Martian', 'The Way of Kings']),
+    J(Object.keys(NB).sort()) === J(['Artemis', 'Dune Messiah', 'Ex-Heroes', 'One-Punch Man, Vol. 1', 'One-Punch Man, Vol. 2', 'Project Hail Mary', 'The Martian', 'The Way of Kings']),
     J(Object.keys(NB)));
   check('a Calibre book keeps its series number, year and ISBN, as an ebook copy',
     NB['The Way of Kings'].series === 'The Stormlight Archive #1' && NB['The Way of Kings'].year === '2010' &&
@@ -37,6 +37,16 @@ const J = JSON.stringify;
     J(NB['Project Hail Mary'].copies) === J([{ format: 'ebook' }, { format: 'audio', isbn: '9780593135228', asin: 'B08G9PRS1K', narrator: 'Ray Porter' }]), J(NB['Project Hail Mary']));
   check("…or from Audiobookshelf's metadata folder, matched by title and author",
     J(NB.Artemis.copies) === J([{ format: 'audio', isbn: '9781524779520', asin: 'B0728ZY6X4', narrator: 'Rosario Dawson' }]), J(NB.Artemis));
+  check('an OpenAudible folder ("Title ASIN LC 64 22050 Stereo") matches the app by its ASIN, also an ISBN-10 one',
+    !Object.keys(NB).some(t => /Desert|We Few|Stereo/.test(t)), J(Object.keys(NB)));
+  check('"Bob Brier, The Great Courses" is two authors, so "The Great Courses" matches', !NB['The History of Ancient Egypt']);
+  check('"The Darkness Compendium, Volume 2" is "Darkness Compendium Vol. 2"', !NB['The Darkness Compendium, Volume 2']);
+  const MB = Object.fromEntries(R.maybeAlreadyInApp.map(m => [m.record.title, m.inApp.id]));
+  check('close titles by the same author are kept out of new-books.json, each beside the book it resembles',
+    J(MB) === J({ 'Star Wars From a Certain Point of View': 114, 'The Annotated Sword of Shannara: 35th Anniversary Edition': 115 }), J(MB));
+  check('…and written to maybe-books.json to import if they are new after all',
+    J(r['maybe-books.json'].items.map(b => b.title).sort()) === J(Object.keys(MB).sort()));
+  check('"Dune Messiah" is not "Dune": a new book', !!NB['Dune Messiah'] && !('Dune Messiah' in MB));
   check('Vol. 1 and Vol. 2 stay two books', NB['One-Punch Man, Vol. 1'].series === 'One-Punch Man #1' && NB['One-Punch Man, Vol. 2'].series === 'One-Punch Man #2');
   check('an audiobook in CD1 / CD2 folders with an epub beside it is one book, both copies',
     J(NB['Project Hail Mary'].copies.map(c => c.format)) === J(['ebook', 'audio']), J(NB['Project Hail Mary']));
@@ -44,7 +54,7 @@ const J = JSON.stringify;
   check('a book in the app matched by its ASIN is not new, though its title is spelt otherwise', !NB['Words of Radiance']);
   check('new records are wanted, unrated, with unique ids above every existing one',
     r['new-books.json'].items.concat(r['new-media.json'].items).every(x => x.status === 'want' && x.id > 203) &&
-    new Set(r['new-books.json'].items.concat(r['new-media.json'].items).map(x => x.id)).size === 10);
+    new Set(r['new-books.json'].items.concat(r['new-media.json'].items).map(x => x.id)).size === 11);
 
   check('new films and shows: a release-name file, a title with a year in it, a show and its seasons',
     J(Object.keys(NM).sort()) === J(['Alien', 'Blade Runner 2049', 'Severance']) && NM.Alien.year === '1979' &&
@@ -63,13 +73,13 @@ const J = JSON.stringify;
   check('not on the server: an ebook record, and a film — but not a print-only book',
     J(R.booksNotOnServer.map(b => b.id)) === J([103]) && J(R.mediaNotOnServer.map(m => m.id)) === J([203]), J([R.booksNotOnServer, R.mediaNotOnServer]));
   check('the same book in two Calibre entries is a duplicate on disk',
-    R.duplicatesOnDisk.length === 1 && R.duplicatesOnDisk[0].title === 'Dune' && R.duplicatesOnDisk[0].in.length === 2, J(R.duplicatesOnDisk));
+    R.duplicatesOnDisk.length === 1 && R.duplicatesOnDisk[0].title === 'Dune' && R.duplicatesOnDisk[0].format === 'ebook' && R.duplicatesOnDisk[0].in.length === 2, J(R.duplicatesOnDisk));
   check('a Calibre entry with no files is reported, not imported', R.problems.some(p => /Empty Entry/.test(p)) && !NB['Empty Entry']);
   check('a guessed author is flagged for a look', R.needsALook.some(x => x.title === 'Ex-Heroes'), J(R.needsALook));
-  check('the readable report says the same', /New books, to import from new-books\.json \(7\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
+  check('the readable report says the same', /New books, to import from new-books\.json \(8\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
   check('it will not write inside a media folder', r.inside_status !== 0 && r.inside_written === false);
   check('with no exports, every book found is new; skipped folders give no films',
-    r.bare_status === 0 && r.bare_books.length === 10 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
+    r.bare_status === 0 && r.bare_books.length === 17 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
 
   check('--data reads books.json and media.json from a data repo folder, with the same result',
     r.data_status === 0 && r.data_same === true, `status ${r.data_status}`);
@@ -78,7 +88,7 @@ const J = JSON.stringify;
   const N = r.nightly;
   check('the nightly script runs three nights without error', J(N.status) === J([0, 0, 0]), N.err);
   check('…commits the results to their own branch, holding only them',
-    J(N.files) === J(['new-books.json', 'new-media.json', 'report.json', 'report.txt']), J(N.files));
+    J(N.files) === J(['maybe-books.json', 'new-books.json', 'new-media.json', 'report.json', 'report.txt']), J(N.files));
   check('…makes no commit when nothing changed, and one when the library did',
     J(N.commits) === J([1, 1, 2]) && /No change/.test(N.second), J(N.commits) + ' ' + N.second);
   check('…reads the library at its newest (a book added in the app is no longer offered)', N.artemis_gone === true);
@@ -108,7 +118,7 @@ const J = JSON.stringify;
     books: books.map(b => ({ t: b.title, f: formatsOf(b), s: b.series, isbn: (b.copies || []).map(c => c.isbn).filter(Boolean) })),
     media: mediaLibrary.map(m => ({ t: m.title, type: m.type, f: formatsOf(m), seasons: m.seasons || [] })),
   }));
-  check('the app imports every new book', got.books.length === 7, J(dialogs));
+  check('the app imports every new book', got.books.length === 8, J(dialogs));
   const wok = got.books.find(b => b.t === 'The Way of Kings') || {};
   check('…with its copies, series and ISBN as the scan wrote them',
     J(wok.f) === J(['ebook']) && wok.s === 'The Stormlight Archive #1' && J(wok.isbn) === J(['9780765326355']), J(wok));

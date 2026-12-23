@@ -30,6 +30,10 @@ app stays the one writer of its files.
 What it writes, in --out:
 
     new-books.json   Books on the server that the app does not have.
+    maybe-books.json Books whose title is close to one the app has (by the
+                     same author) without being sure: listed in the report
+                     beside the book they resemble, and left out of
+                     new-books.json. Import it only if they are new.
     new-media.json   Films and shows on the server that the app does not have.
                      Import each in the app on its tab (⋯ → Import). Import
                      only ever adds: it never changes a record you have.
@@ -109,9 +113,29 @@ def fold(s):
     return re.sub(r'\s+', ' ', s).strip()
 
 
+VOLUME_WORD = re.compile(r'\b(?:volume|vol|book|bk|issue|part|pt|no|number)\s+(?=\d|[ivx]+\b)')
+
+
 def title_key(title):
-    """A title as compared: folded, with a leading 'The', 'A' or 'An' dropped."""
-    return re.sub(r'^(the|a|an) ', '', fold(title))
+    """
+    A title as compared: folded, a leading 'The', 'A' or 'An' dropped, and
+    'Volume 2', 'Vol. 2', 'Book 2', 'Issue 2' all read as 'vol 2'.
+    """
+    return VOLUME_WORD.sub('vol ', re.sub(r'^(the|a|an) ', '', fold(title)))
+
+
+def contains_phrase(longer, shorter):
+    """Whether the words of `shorter` appear, in order and together, in `longer`."""
+    return bool(shorter) and f' {shorter} ' in f' {longer} '
+
+
+def surnames_from_list(a):
+    out = set()
+    for name in re.split(r'\s*(?:&|;|,| and )\s*', a):
+        words = [w for w in fold(name).split() if w not in SUFFIX and w not in ('translator', 'narrator', 'editor')]
+        if words:
+            out.add(words[-1])
+    return out
 
 
 def short_title_key(title):
@@ -136,15 +160,13 @@ def surnames(author):
     a = str(author or '').strip()
     if not a or fold(a) in ('unknown', 'various', 'various authors', 'anonymous'):
         return set()
+    out = surnames_from_list(a)
+    # "Herbert, Frank" is one person; "Bob Brier, The Great Courses" is two.
+    # Not knowing which, both readings count.
     if a.count(',') == 1 and not re.search(r'&|;| and ', a):
         last, first = (p.strip() for p in a.split(','))
-        if last and first and len(last.split()) <= 2 and fold(first) not in SUFFIX:
-            return {fold(last).split()[-1]} if fold(last) else set()
-    out = set()
-    for name in re.split(r'\s*(?:&|;|,| and )\s*', a):
-        words = [w for w in fold(name).split() if w not in SUFFIX]
-        if words:
-            out.add(words[-1])
+        if last and first and len(last.split()) <= 2 and fold(first) not in SUFFIX and fold(last):
+            out.add(fold(last).split()[-1])
     return out
 
 
@@ -157,15 +179,24 @@ class BookIndex:
       2. the same title, and a shared author surname (or no author on one side);
       3. the same title before any subtitle, a shared surname, and the same
          numbers in both full titles ("Vol. 1" is never "Vol. 2").
+    Those are sure. maybe() goes further, for a match to show you rather than
+    act on, always with a shared surname: the same title before a subtitle
+    where only one side has a number ("The Annotated Sword of Shannara" and
+    "…: 35th Anniversary Edition"), or one title holding the other's
+    ("Star Wars From a Certain Point of View" and "From a Certain Point of
+    View: A New Hope") with the same numbers. "Dune" and "Dune Messiah"
+    meet that too, which is why it is only a maybe.
     """
     def __init__(self):
-        self.by_id, self.by_title, self.by_short = {}, {}, {}
+        self.by_id, self.by_title, self.by_short, self.all = {}, {}, {}, []
 
     def add(self, rec, ids, title, author):
         for i in ids:
             self.by_id.setdefault(i, rec)
-        self.by_title.setdefault(title_key(title), []).append((rec, surnames(author), title))
-        self.by_short.setdefault(short_title_key(title), []).append((rec, surnames(author), title))
+        entry = (rec, surnames(author), title)
+        self.by_title.setdefault(title_key(title), []).append(entry)
+        self.by_short.setdefault(short_title_key(title), []).append(entry)
+        self.all.append(entry)
 
     def find(self, ids, title, author):
         for i in ids:
@@ -177,6 +208,24 @@ class BookIndex:
                 return rec
         for rec, other, full in self.by_short.get(short_title_key(title), []):
             if names and other and names & other and digits(full) == digits(title):
+                return rec
+        return None
+
+    def maybe(self, title, author):
+        names = surnames(author)
+        if not names:
+            return None
+        mine, my_short, my_digits = title_key(title), short_title_key(title), digits(title)
+        for rec, other, full in self.by_short.get(my_short, []):
+            if names & other and (not my_digits or not digits(full)):
+                return rec
+        if len(my_short.split()) < 2:
+            return None
+        for rec, other, full in self.all:
+            if not names & other or digits(full) != my_digits:
+                continue
+            theirs, their_short = title_key(full), short_title_key(full)
+            if (len(their_short.split()) >= 2 and contains_phrase(mine, their_short)) or contains_phrase(theirs, my_short):
                 return rec
         return None
 
@@ -394,6 +443,11 @@ def parse_book_folder(name):
     m = ASIN.search(name)
     if m:
         asin, name = m.group(1).upper(), name.replace(m.group(0), ' ')
+    # OpenAudible / AAX conversions: "Title B006NT3LTE LC 64 22050 Stereo".
+    name = re.sub(r'\s+(?:LC|HE|AAC|MP3)?[\s_-]*\d{2,3}[\s_-]+\d{4,5}[\s_-]+(?:stereo|mono)\b.*$', '', name, flags=re.I)
+    m = re.search(r'(?:^|\s)(B0[A-Z0-9]{8}|\d{9}[\dX])\s*$', name)
+    if m:
+        asin, name = asin or m.group(1).upper(), name[:m.start()]
     name = re.sub(r'\[[^\]]*\]', ' ', name).strip()
     m = re.match(r'^(?:vol(?:ume)?\.?|book|bk\.?|#)?\s*(\d{1,3}(?:\.\d+)?)\s*(?:-|\.|:)\s+(.+)$', name, re.I)
     if m:
@@ -506,8 +560,14 @@ def enrich_from_abs(books, metadata_dir):
             idx.add(meta, book_ids(meta), meta['title'], meta['author'])
     for b in books:
         if 'audio' in b['formats']:
-            meta = idx.find(book_ids(b), b['title'], b['author'])
+            ids = book_ids(b)
+            meta = idx.find(ids, b['title'], b['author'])
             if meta:
+                # Matched by its ASIN or ISBN: Audiobookshelf's title is the
+                # curated one, the folder's may be cut short.
+                if ids & book_ids(meta) and meta['title']:
+                    b['title'] = meta['title']
+                    b['author'] = b['author'] or meta['author']
                 apply_abs_meta(b, meta)
                 n += 1
     return n
@@ -662,9 +722,6 @@ def merge_scanned_books(found):
                    'ids': {f: dict(v) for f, v in (b.get('ids') or {}).items()}}
             merged.append(hit)
         else:
-            same = [w for w, f in hit['wheres'] if f & b['formats']]
-            if same:
-                dups.append({'title': hit['title'], 'author': hit['author'], 'in': same + [b['where']]})
             hit['formats'] |= b['formats']
             hit['files'] += b['files']
             hit['wheres'].append((b['where'], set(b['formats'])))
@@ -675,6 +732,11 @@ def merge_scanned_books(found):
                 add_ids(hit, fmt, got.get('isbn', ''), got.get('asin', ''))
             hit['rating'] = hit.get('rating') or b.get('rating', 0)
         idx.add(hit, ids | book_ids(hit), b['title'], b['author'] or hit['author'])
+    for hit in merged:
+        for fmt in sorted(hit['formats']):
+            where = [w for w, f in hit['wheres'] if fmt in f]
+            if len(where) > 1:
+                dups.append({'title': hit['title'], 'author': hit['author'], 'format': fmt, 'in': where})
     return merged, dups
 
 
@@ -682,9 +744,12 @@ def compare_books(scanned, app_books, new_id):
     idx = BookIndex()
     for b in app_books:
         idx.add(b, book_ids(b), b.get('title', ''), b.get('author', ''))
-    new, add_copies, matched, review, add_ids_rows = [], [], set(), [], []
+    new, add_copies, matched, review, add_ids_rows, maybe = [], [], set(), [], [], []
     for s in scanned:
         hit = idx.find(book_ids(s), s['title'], s['author'])
+        likely = idx.maybe(s['title'], s['author']) if hit is None else None
+        if likely is not None:
+            matched.add(id(likely))
         if hit is None:
             copies = []
             for fmt in ('ebook', 'audio'):
@@ -695,7 +760,12 @@ def compare_books(scanned, app_books, new_id):
                     copies.append(c)
             rec = {'id': new_id(), 'title': s['title'], 'author': s['author'], 'series': s.get('series', ''),
                    'year': s.get('year', ''), 'status': 'want', 'rating': s.get('rating', 0), 'copies': copies}
-            new.append({k: v for k, v in rec.items() if v not in ('', None) or k in ('author', 'series')})
+            rec = {k: v for k, v in rec.items() if v not in ('', None) or k in ('author', 'series')}
+            if likely is not None:
+                maybe.append({'record': rec, 'inApp': {'id': likely.get('id'), 'title': likely.get('title'),
+                                                       'author': likely.get('author')}, 'files': s['files']})
+                continue
+            new.append(rec)
             if not s['author']:
                 review.append({'title': s['title'], 'why': 'no author found; check the match by hand', 'files': s['files']})
             elif s.get('unsure'):
@@ -724,7 +794,7 @@ def compare_books(scanned, app_books, new_id):
         held = sorted(app_book_formats(b) & {'ebook', 'audio'})
         if held:
             not_found.append({'id': b.get('id'), 'title': b.get('title'), 'author': b.get('author'), 'recordedAs': held})
-    return new, add_copies, not_found, review, add_ids_rows
+    return new, add_copies, not_found, review, add_ids_rows, maybe
 
 
 def compare_media(scanned, app_media, new_id, copy_format):
@@ -847,8 +917,8 @@ def main():
 
     books_on = bool({'ebooks', 'audiobooks'} & set(folders))
     video_on = bool({'movies', 'shows'} & set(folders))
-    new_books, add_copies, books_missing, review, add_ids_rows = \
-        compare_books(scanned_books, app_books, new_id) if books_on else ([], [], [], [], [])
+    new_books, add_copies, books_missing, review, add_ids_rows, maybe_books = \
+        compare_books(scanned_books, app_books, new_id) if books_on else ([], [], [], [], [], [])
     new_media, add_seasons, media_missing = compare_media(videos, app_media, new_id, args.media_copy_format) if video_on else ([], [], [])
     # A film or show folder missing from only one side when the other folder was skipped is not news.
     media_missing = [m for m in media_missing if ('movies' if m['type'] == 'movie' else 'shows') in folders]
@@ -858,8 +928,8 @@ def main():
         'root': str(root), 'folders': {k: str(v) for k, v in folders.items()},
         'counts': {'booksOnServer': len(scanned_books), 'filmsAndShowsOnServer': len(videos),
                    'booksInApp': len(app_books), 'mediaInApp': len(app_media),
-                   'newBooks': len(new_books), 'newMedia': len(new_media)},
-        'newBooks': new_books, 'newMedia': new_media,
+                   'newBooks': len(new_books), 'maybeBooks': len(maybe_books), 'newMedia': len(new_media)},
+        'newBooks': new_books, 'newMedia': new_media, 'maybeAlreadyInApp': maybe_books,
         'bookCopiesToAdd': add_copies, 'identifiersToAdd': add_ids_rows, 'seasonsToAdd': add_seasons,
         'booksNotOnServer': books_missing if args.books else [],
         'mediaNotOnServer': media_missing if args.media else [],
@@ -872,6 +942,7 @@ def main():
             json.dump(payload, f, indent=2, ensure_ascii=False)
     write('new-books.json', {'lastUpdatedOn': None, 'items': new_books})
     write('new-media.json', {'lastUpdatedOn': None, 'items': new_media})
+    write('maybe-books.json', {'lastUpdatedOn': None, 'items': [m['record'] for m in maybe_books]})
     write('report.json', report)
     text = render_text(report, bool(args.books), bool(args.media))
     (out / 'report.txt').write_text(text, encoding='utf-8')
@@ -902,6 +973,9 @@ def render_text(r, have_books, have_media):
     by = lambda b: f'{b["title"]} — {b["author"]}' if b.get('author') else b['title']
     section('New books, to import from new-books.json', r['newBooks'],
             lambda b: f'{by(b)}  [{", ".join(x["format"] for x in b["copies"])}]')
+    section('Possibly already in the app: left out of new-books.json (import maybe-books.json only if they are not)',
+            r['maybeAlreadyInApp'],
+            lambda m: f'{by(m["record"])}  ≈  {m["inApp"]["title"]} (id {m["inApp"]["id"]})')
     section('New films and shows, to import from new-media.json', r['newMedia'],
             lambda m: f'{m["title"]}{" (" + m["year"] + ")" if m.get("year") else ""}  [{m["type"]}'
                       f'{", seasons " + compress(m["copies"][0]["seasons"]) if m["copies"][0].get("seasons") else ""}]')
@@ -919,7 +993,7 @@ def render_text(r, have_books, have_media):
     if have_media:
         section('In the app, not found on the server', r['mediaNotOnServer'],
                 lambda m: f'{m["title"]}{" (" + str(m["year"]) + ")" if m.get("year") else ""}  [{m["type"]}]')
-    section('Duplicates on disk', r['duplicatesOnDisk'], lambda d: f'{by(d)}: {" | ".join(d["in"])}')
+    section('Duplicates on disk', r['duplicatesOnDisk'], lambda d: f'{by(d)} [{d["format"]}]: {" | ".join(d["in"])}')
     section('Needs a look', r['needsALook'], lambda b: f'{b["title"]}: {b["why"]} ({"; ".join(b["files"][:2])})')
     if r['problems']:
         section('Problems', r['problems'], str)
