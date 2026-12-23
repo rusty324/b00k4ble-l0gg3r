@@ -1017,6 +1017,10 @@ function bookFieldsFromCopies(copies) {
 // What the old title-level fields used to say, from the copies. Nothing
 // stores these any more; every reader asks here.
 const formatsOf = r => [...new Set((r.copies || []).map(c => c.format).filter(Boolean))];
+// The "Most copies" sort on Books, Movies & TV and Games: every copy counts,
+// whatever its format, and equal counts go by title.
+const byCopies = (a, b) => (b.copies || []).length - (a.copies || []).length ||
+  titleSortKey(a.title).localeCompare(titleSortKey(b.title));
 const platformsOf = g => gamePlatformsFromCopies(g.copies || []);
 const bookNarrator = b => bookFieldsFromCopies(b.copies || []).narrator;
 const bookAsin = b => bookFieldsFromCopies(b.copies || []).asin;

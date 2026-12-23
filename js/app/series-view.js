@@ -355,7 +355,7 @@ function renderSeriesView(all, sort, grid) {
 
 // The sort menu offers the Series view's orders in Series mode and the
 // book orders otherwise, keeping each mode's last choice.
-const BOOK_SORT_VALUES = ['added-desc', 'added-asc', 'updated-desc', 'title-asc', 'title-desc', 'author-asc', 'rating-desc', 'finished-desc', 'series-asc'];
+const BOOK_SORT_VALUES = ['added-desc', 'added-asc', 'updated-desc', 'title-asc', 'title-desc', 'author-asc', 'rating-desc', 'copies-desc', 'finished-desc', 'series-asc'];
 const _sortChoice = { books: readSortPref('books', BOOK_SORT_VALUES, null), series: readSortPref('series', SERIES_SORTS.map(s => s[0]), 'entries-books') };
 let _sortOptionsBook = null;
 function syncSortOptions() {
