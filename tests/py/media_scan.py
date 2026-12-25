@@ -1,0 +1,251 @@
+# Builds a throwaway media folder (audiobooks, ebooks, movies, shows) and app
+# exports, runs scan_media.py over them, and prints what it wrote as one JSON
+# object for tests/suites/media-scan.test.js to check.
+import hashlib, json, os, sqlite3, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+tmp = Path(tempfile.mkdtemp(prefix='mediascan-'))
+root = tmp / 'media'
+
+
+def touch(rel, data=b'x'):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    return p
+
+
+def epub(rel, title, author, isbn=''):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(p, 'w') as z:
+        z.writestr('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                   '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
+        z.writestr('OEBPS/content.opf', '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                   f'<metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>'
+                   f'<dc:identifier id="uid">urn:uuid:1234</dc:identifier>'
+                   + (f'<dc:identifier opf:scheme="ISBN" xmlns:opf="http://www.idpf.org/2007/opf">{isbn}</dc:identifier>' if isbn else '')
+                   + '</metadata></package>')
+
+
+# ── ebooks/: Calibre's own config folder, a Calibre library, loose files ──
+touch('ebooks/.config/calibre/global.py')
+cal = root / 'ebooks' / 'Calibre Library'; cal.mkdir(parents=True)
+db = sqlite3.connect(cal / 'metadata.db')
+db.executescript('''
+CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, timestamp TEXT, pubdate TEXT, series_index REAL, path TEXT);
+CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
+CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE books_series_link (id INTEGER PRIMARY KEY, book INTEGER, series INTEGER);
+CREATE TABLE ratings (id INTEGER PRIMARY KEY, rating INTEGER);
+CREATE TABLE books_ratings_link (id INTEGER PRIMARY KEY, book INTEGER, rating INTEGER);
+CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, name TEXT);
+CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
+INSERT INTO books VALUES
+  (1, 'Dune', '2024', '1965-08-01', 1, 'Frank Herbert/Dune (1)'),
+  (2, 'Neuromancer', '2024', '0101-01-01', 1, 'William Gibson/Neuromancer (2)'),
+  (3, 'The Way of Kings', '2024', '2010-08-31', 1, 'Brandon Sanderson/The Way of Kings (3)'),
+  (4, 'Dune', '2024', '1965-08-01', 1, 'Frank Herbert/Dune (4)'),
+  (5, 'Empty Entry', '2024', '2000-01-01', 1, 'X/Empty Entry (5)'),
+  (6, 'One-Punch Man, Vol. 1', '2024', '2015-01-01', 1, 'ONE/One-Punch Man, Vol. 1 (6)'),
+  (7, 'One-Punch Man, Vol. 2', '2024', '2015-01-01', 2, 'ONE/One-Punch Man, Vol. 2 (7)'),
+  (8, 'Star Wars From a Certain Point of View', '2024', '2017-10-03', 1, 'B/SW (8)'),
+  (9, 'The Annotated Sword of Shannara: 35th Anniversary Edition', '2024', '2012-01-01', 1, 'TB/A (9)'),
+  (10, 'The Darkness Compendium, Volume 2', '2024', '2019-01-01', 1, 'PH/D (10)'),
+  (11, 'Dune Messiah', '2024', '1969-01-01', 1, 'Frank Herbert/Dune Messiah (11)'),
+  (12, 'Thrawn Ascendancy I: Chaos Rising', '2024', '2020-01-01', 1, 'TZ/C (12)');
+INSERT INTO authors VALUES (1, 'Frank Herbert'), (2, 'William Gibson'), (3, 'Brandon Sanderson'), (4, 'X'), (5, 'ONE'),
+                           (6, 'Ben Blacker'), (7, 'Terry Brooks'), (8, 'Phil Hester'), (9, 'Timothy Zahn');
+INSERT INTO books_authors_link VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 1), (5, 5, 4), (6, 6, 5), (7, 7, 5),
+                                      (8, 8, 6), (9, 9, 7), (10, 10, 8), (11, 11, 1), (12, 12, 9);
+INSERT INTO series VALUES (1, 'The Stormlight Archive'), (2, 'One-Punch Man');
+INSERT INTO books_series_link VALUES (1, 3, 1), (2, 6, 2), (3, 7, 2);
+INSERT INTO ratings VALUES (1, 8);
+INSERT INTO books_ratings_link VALUES (1, 2, 1);
+INSERT INTO data VALUES (1, 1, 'EPUB', 'Dune'), (2, 1, 'MOBI', 'Dune'), (3, 2, 'EPUB', 'n'), (4, 3, 'AZW3', 'w'),
+                        (5, 4, 'EPUB', 'Dune'), (6, 6, 'CBZ', 'o'), (7, 7, 'CBZ', 'o'),
+                        (8, 8, 'EPUB', 's'), (9, 9, 'EPUB', 'a'), (10, 10, 'CBZ', 'd'), (11, 11, 'EPUB', 'm'), (12, 12, 'EPUB', 'c');
+INSERT INTO identifiers VALUES (1, 3, 'isbn', '978-0-7653-2635-5'), (2, 3, 'amazon', 'B003P2WO5E'),
+                               (3, 1, 'isbn', '9780441013593'), (4, 2, 'isbn', '0441569595');
+''')
+db.commit(); db.close()
+touch('ebooks/Calibre Library/Frank Herbert/Dune (1)/Dune.epub')
+touch('ebooks/Calibre Library/Frank Herbert/Dune (1)/Dune.mobi')
+# Loose: mobi + epub of one book, named Author - Title; an epub with its own metadata
+touch('ebooks/Loose/Peter Clines - Ex-Heroes.epub')
+touch('ebooks/Loose/Peter Clines - Ex-Heroes.mobi')
+epub('ebooks/Loose/scan0042.epub', 'The Martian', 'Andy Weir', '978-0-553-41802-6')
+
+# ── audiobooks/: Author/Title, Author/Series/N - Title {Narrator}, discs ──
+touch('audiobooks/Frank Herbert/Dune/01.mp3'); touch('audiobooks/Frank Herbert/Dune/02.mp3')
+touch('audiobooks/Brandon Sanderson/The Stormlight Archive/Vol 2 - Words of Radiance {Michael Kramer, Kate Reading} [B00JHB1E1Q]/a.m4b')
+touch('audiobooks/Andy Weir/Project Hail Mary/CD1/t1.mp3'); touch('audiobooks/Andy Weir/Project Hail Mary/CD2/t1.mp3')
+touch('audiobooks/Andy Weir/Project Hail Mary/Project Hail Mary.epub')
+touch('audiobooks/Andy Weir/Artemis.m4b')   # a single-file book straight in its author folder
+# OpenAudible's folder names: title, ASIN (or ISBN-10), then the audio format
+touch('audiobooks/Edward Abbey/Desert Solitaire B006NT3LTE LC 64 22050 Stereo/a.m4b')
+touch('audiobooks/Nick Brokhausen/We Few 1977330894 LC 128 44100 Stereo/a.m4b')
+touch('audiobooks/The Great Courses/The History of Ancient Egypt/a.mp3')
+# "Store metadata with item": Audiobookshelf's metadata.json beside the audio
+touch('audiobooks/Andy Weir/Project Hail Mary/metadata.json',
+      json.dumps({'title': 'Project Hail Mary', 'authors': ['Andy Weir'], 'narrators': ['Ray Porter'],
+                  'isbn': '9780593135228', 'asin': 'B08G9PRS1K'}).encode())
+# Audiobookshelf's own metadata folder (outside the media folder)
+absmeta = tmp / 'absmeta'
+for item, meta in (('li_art', {'title': 'Artemis', 'authors': ['Andy Weir'], 'narrators': ['Rosario Dawson'], 'isbn': '978-1-5247-7952-0', 'asin': 'B0728ZY6X4'}),
+                   ('li_dune', {'title': 'Dune', 'authors': ['Frank Herbert'], 'isbn': '9781427201430', 'asin': 'B002V1OF70'})):
+    (absmeta / 'items' / item).mkdir(parents=True)
+    (absmeta / 'items' / item / 'metadata.json').write_text(json.dumps(meta))
+
+# ── movies/ and shows/ ──
+touch('movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999).mkv')
+touch('movies/The Matrix (1999) [tmdbid-603]/Extras/Making Of.mkv')
+touch('movies/Blade Runner 2049 (2017)/Blade Runner 2049 (2017).mkv')
+touch('movies/Heat (1995)/Disc 1/heat.mkv'); touch('movies/Heat (1995)/Disc 2/heat.mkv')
+touch('movies/Alien.1979.1080p.BluRay.x264.mkv')
+touch('movies/Alien.1979.1080p.BluRay.x264-sample.mkv')
+touch('shows/The Expanse (2015)/Season 01/The Expanse S01E01.mkv')
+touch('shows/The Expanse (2015)/Season 02/ep.mkv')
+touch('shows/The Expanse (2015)/Season 03/The.Expanse.S03E01.mkv')
+touch('shows/The Expanse (2015)/Specials/S00E01.mkv')
+touch('shows/Severance (2022)/Severance S01E01.mkv')
+
+# ── The app's exports ──
+books = [
+    # Dune: in the app as audio and physical; the server adds an ebook
+    {'id': 100, 'title': 'Dune', 'author': 'Herbert, Frank', 'status': 'read',
+     'copies': [{'id': 'physical-1', 'format': 'physical'}, {'id': 'audio-1', 'format': 'audio'}]},
+    # Words of Radiance, matched by ASIN despite the different title spelling; already audio
+    {'id': 101, 'title': 'Words Of Radiance (Stormlight 2)', 'author': 'Sanderson',
+     'copies': [{'format': 'audio', 'asin': 'B00JHB1E1Q'}]},
+    # An old-style record, formats only
+    {'id': 102, 'title': 'Neuromancer', 'author': 'William Gibson', 'formats': ['ebook']},
+    # In the app as an ebook; nowhere on the server
+    {'id': 103, 'title': 'Snow Crash', 'author': 'Neal Stephenson', 'copies': [{'format': 'ebook'}]},
+    # Physical only, not on the server: not worth a mention
+    {'id': 104, 'title': 'Paper Only', 'author': 'A. Writer', 'copies': [{'format': 'physical'}]},
+    # Titles the server spells otherwise
+    {'id': 110, 'title': 'Desert Solitaire', 'subtitle': 'A Season in the Wilderness', 'author': 'Edward Abbey',
+     'copies': [{'format': 'physical'}, {'format': 'audio', 'asin': 'B006NT3LTE'}]},
+    {'id': 111, 'title': 'We Few', 'author': 'Nick Brokhausen', 'copies': [{'format': 'audio', 'asin': '1977330894'}]},
+    {'id': 112, 'title': 'The History of Ancient Egypt', 'author': 'Bob Brier, The Great Courses', 'copies': [{'format': 'audio'}]},
+    {'id': 113, 'title': 'Darkness Compendium Vol. 2', 'author': 'Paul Jenkins, Phil Hester', 'copies': [{'format': 'ebook'}]},
+    {'id': 114, 'title': 'From a Certain Point of View: A New Hope', 'author': 'Ben Blacker, Glen Weldon', 'copies': [{'format': 'ebook'}]},
+    {'id': 115, 'title': 'The Annotated Sword of Shannara', 'author': 'Terry Brooks', 'copies': [{'format': 'ebook'}]},
+    {'id': 116, 'title': 'Chaos Rising', 'author': 'Timothy Zahn', 'copies': [{'format': 'ebook'}]},
+]
+media = [
+    {'id': 200, 'title': 'The Matrix', 'type': 'movie', 'year': '1999', 'tmdbId': 603, 'copies': [{'format': 'bluray'}]},
+    {'id': 201, 'title': 'The Expanse', 'type': 'tv', 'year': '2015', 'copies': [{'format': 'bluray', 'seasons': [1]}]},
+    {'id': 202, 'title': 'HEAT', 'type': 'movie', 'year': '1995'},
+    {'id': 203, 'title': 'Casablanca', 'type': 'movie', 'year': '1942'},
+]
+(tmp / 'books.json').write_text(json.dumps({'lastUpdatedOn': '2026-12-01T00:00:00Z', 'items': books}))
+(tmp / 'media.json').write_text(json.dumps(media))   # a bare array, as the data repo stores it
+
+
+def tree_state():
+    """Every path, size and content hash under the media folder."""
+    out = {}
+    for p in sorted(root.rglob('*')):
+        out[str(p.relative_to(root))] = hashlib.sha1(p.read_bytes()).hexdigest() if p.is_file() else 'dir'
+    return out
+
+
+def run(*args):
+    return subprocess.run([sys.executable, '-B', str(REPO / 'scan_media.py'), '--root', str(root), '--abs-metadata', str(absmeta), *args],
+                          capture_output=True, text=True, cwd=tmp)
+
+
+before = tree_state()
+out = {}
+p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), '--out', str(tmp / 'out'))
+out['status'], out['stderr'], out['stdout'] = p.returncode, p.stderr, p.stdout
+out['unchanged'] = tree_state() == before
+out['books_export_unchanged'] = json.loads((tmp / 'books.json').read_text())['items'] == books
+for name in ('new-books.json', 'new-media.json', 'maybe-books.json', 'report.json'):
+    f = tmp / 'out' / name
+    out[name] = json.loads(f.read_text()) if f.exists() else None
+out['report_txt'] = (tmp / 'out' / 'report.txt').read_text() if (tmp / 'out' / 'report.txt').exists() else ''
+
+# Your answers in matches.json (beside the results) are remembered
+(tmp / 'out' / 'matches.json').write_text(json.dumps({
+    'same': {'Star Wars From a Certain Point of View': 114, 'Dune Messiah': 'Nonexistent Book'},
+    'different': ['The Annotated Sword of Shannara: 35th Anniversary Edition']}))
+p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), '--out', str(tmp / 'out'))
+rep2 = json.loads((tmp / 'out' / 'report.json').read_text())
+out['answered'] = {'status': p.returncode,
+                   'new': [b['title'] for b in rep2['newBooks']],
+                   'maybe': [m['record']['title'] for m in rep2['maybeAlreadyInApp']],
+                   'review': [x['why'] for x in rep2['needsALook']],
+                   'matches_kept': (tmp / 'out' / 'matches.json').exists()}
+
+# Refuses to write inside a media folder
+p = run('--out', str(root / 'ebooks' / 'scan'))
+out['inside_status'] = p.returncode
+out['inside_written'] = (root / 'ebooks' / 'scan').exists()
+
+# No exports: everything counts as new; skipping folders works
+p = run('--movies', 'none', '--shows', 'none', '--out', str(tmp / 'bare'))
+out['bare_status'] = p.returncode
+out['bare_books'] = json.loads((tmp / 'bare' / 'new-books.json').read_text())['items'] if p.returncode == 0 else None
+out['bare_media'] = json.loads((tmp / 'bare' / 'new-media.json').read_text())['items'] if p.returncode == 0 else None
+
+# --data: the data repo's folder, read in place of --books / --media
+d = tmp / 'datarepo'; d.mkdir()
+(d / 'books.json').write_text(json.dumps(books)); (d / 'media.json').write_text(json.dumps(media))
+p = run('--data', str(d), '--out', str(tmp / 'viadata'))
+out['data_status'] = p.returncode
+via = lambda n: json.loads((tmp / 'viadata' / n).read_text()) if p.returncode == 0 else None
+out['data_same'] = p.returncode == 0 and \
+    [x['title'] for x in via('new-books.json')['items']] == [x['title'] for x in out['new-books.json']['items']] and \
+    [x['title'] for x in via('new-media.json')['items']] == [x['title'] for x in out['new-media.json']['items']] and \
+    via('report.json')['bookCopiesToAdd'] == out['report.json']['bookCopiesToAdd']
+p = run('--data', str(tmp / 'nowhere'), '--out', str(tmp / 'x'))
+out['data_missing_status'] = p.returncode
+
+# scripts/nightly-scan.sh: pulls a data repo clone, scans, and commits the
+# results to their own branch only when they changed.
+def git(*a, cwd=None):
+    return subprocess.run(['git', '-c', 'init.defaultBranch=main', *a], cwd=cwd, capture_output=True, text=True)
+
+remote = tmp / 'remote.git'
+git('init', '-q', '--bare', str(remote))
+seed = tmp / 'seed'
+git('clone', '-q', str(remote), str(seed))
+git('config', 'user.email', 't@t', cwd=seed); git('config', 'user.name', 't', cwd=seed)
+(seed / 'mediaLibrarySaveData').mkdir()
+(seed / 'mediaLibrarySaveData' / 'books.json').write_text(json.dumps(books))
+(seed / 'mediaLibrarySaveData' / 'media.json').write_text(json.dumps(media))
+git('add', '-A', cwd=seed); git('commit', '-qm', 'data', cwd=seed); git('push', '-q', 'origin', 'HEAD:main', cwd=seed)
+clone = tmp / 'pk'
+git('clone', '-q', str(remote), str(clone))
+git('config', 'user.email', 't@t', cwd=clone); git('config', 'user.name', 't', cwd=clone)
+
+def nightly():
+    return subprocess.run(['bash', str(REPO / 'scripts' / 'nightly-scan.sh'), str(clone)], capture_output=True, text=True,
+                          env={**os.environ, 'MEDIA_ROOT': str(root)})
+
+def branch_log():
+    r = git('log', '--format=%s', 'scan-reports', cwd=remote)
+    return r.stdout.split('\n')[:-1] if r.returncode == 0 else []
+
+n1 = nightly(); log1 = branch_log()
+n2 = nightly(); log2 = branch_log()
+# The app adds Artemis (what the scan offered): the next night's results change.
+books2 = books + [{'id': 105, 'title': 'Artemis', 'author': 'Andy Weir', 'copies': [{'format': 'audio'}]}]
+(seed / 'mediaLibrarySaveData' / 'books.json').write_text(json.dumps(books2))
+git('commit', '-qam', 'more', cwd=seed); git('push', '-q', 'origin', 'HEAD:main', cwd=seed)
+n3 = nightly(); log3 = branch_log()
+files = git('ls-tree', '--name-only', 'scan-reports', cwd=remote).stdout.split()
+main_files = git('ls-tree', '-r', '--name-only', 'main', cwd=remote).stdout.split()
+out['nightly'] = {
+    'status': [n1.returncode, n2.returncode, n3.returncode], 'err': (n1.stderr + n2.stderr + n3.stderr)[-600:],
+    'commits': [len(log1), len(log2), len(log3)], 'second': n2.stdout.strip(),
+    'files': sorted(files), 'main_files': sorted(main_files),
+    'artemis_gone': 'Artemis' not in git('show', 'scan-reports:new-books.json', cwd=remote).stdout,
+}
+
+print(json.dumps(out))

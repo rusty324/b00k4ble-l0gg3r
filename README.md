@@ -21,6 +21,39 @@ and can sync between devices through a private GitHub repository.
   the API, which also finds ebooks kept in Audiobookshelf).
   `scan_jellyfin.py` does the same for films and TV from a Movies & TV export.
   Run either with `--help` for the details.
+- **Checking against the server:** `scan_media.py` walks a media server's
+  `audiobooks`, `ebooks`, `movies` and `shows` folders (read-only), compares
+  them with your Books and Movies & TV exports, and writes the titles the app
+  lacks as two import files, plus a report of copies and seasons to add by
+  hand, titles not found on the server and duplicates on disk. See
+  [Running the media scan on a server](#running-the-media-scan-on-a-server).
+
+## Running the media scan on a server
+
+Needs only `python3` (Ubuntu has it), and git to clone:
+
+```
+git clone https://github.com/rusty324/b00k4ble-l0gg3r.git
+cd b00k4ble-l0gg3r
+# Export Books and Movies & TV from the app (⋯ → Export) and copy them here.
+python3 scan_media.py --books my-library.json --media my-media-library.json --out ~/library-scan
+```
+
+`--root` sets the media folder (default `/mnt/media`); `--ebooks`,
+`--audiobooks`, `--movies`, `--shows` override one folder or skip it
+(`none`). Then import `new-books.json` on the Books tab and `new-media.json`
+on the Movies & TV tab, and work through `report.txt`. With a clone of the
+private data repo on the server, `git pull` it and pass
+`--data <clone>/<library folder>` instead of the two exports.
+
+Nightly, from cron: `scripts/nightly-scan.sh <data repo clone>` pulls the
+clone, scans, and commits the results to a `scan-reports` branch of the data
+repo (an orphan branch holding only them; `main`, which the app syncs, is
+never written). It commits only when the results changed, so the branch's
+history shows the days something did. The clone's deploy key needs write
+access for the push. Import only adds;
+export again before the next scan, so that what you imported is matched and
+not offered twice. `git pull` updates the script.
 
 ## Where the data lives
 
