@@ -38,6 +38,66 @@ function reviveIfDeleted(collection, record) {
   return tombsFor(collection)[record.id] ? { ...record, id: newId() } : record;
 }
 
+// Imports JSON text into the active tab's list, wherever the text came from.
+// True once imported, false if the confirm was declined; throws on text that
+// is not an export.
+function importJsonText(text) {
+  const parsed = JSON.parse(text);
+  // New exports wrap the records; older ones are the bare array.
+  const data = Array.isArray(parsed) ? parsed
+             : (parsed && Array.isArray(parsed.items)) ? parsed.items
+             : null;
+  if (!data) throw new Error('Expected a JSON array, or an export with an "items" array');
+
+  if (activeTab === 'media') {
+    if (!confirm(`Import ${plural(data.length, 'media item')}? Duplicates (by ID) will be skipped.`)) return false;
+    const existingIds = new Set(mediaLibrary.map(m => m.id));
+    const newItems = data
+      .map(normalizeMediaItem)
+      .map(r => reviveIfDeleted('media', r))
+      .filter(m => !existingIds.has(m.id));
+    mediaLibrary = [...mediaLibrary, ...newItems];
+    saveMedia();
+    renderPage();
+    alert(`Imported ${plural(newItems.length, 'new title', 'new titles')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
+  } else if (activeTab === 'wishlist') {
+    if (!confirm(`Import ${plural(data.length, 'wishlist item')}? Duplicates (by ID) will be skipped.`)) return false;
+    const existingIds = new Set(bookWishlist.map(w => w.id));
+    const newItems = data
+      .map(normalizeWishlistItem)
+      .map(r => reviveIfDeleted('wishlist', r))
+      .filter(w => !existingIds.has(w.id));
+    bookWishlist = [...bookWishlist, ...newItems];
+    saveWishlist();
+    renderPage();
+    alert(`Imported ${plural(newItems.length, 'new item', 'new items')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
+  } else if (activeTab === 'games') {
+    if (!confirm(`Import ${plural(data.length, 'game')}? Duplicates (by ID) will be skipped.`)) return false;
+    const existingIds = new Set(videoGames.map(g => g.id));
+    const newItems = data
+      .map(normalizeVideoGame)
+      .map(r => reviveIfDeleted('games', r))
+      .filter(g => !existingIds.has(g.id));
+    videoGames = [...videoGames, ...newItems];
+    saveGames();
+    renderPage();
+    alert(`Imported ${plural(newItems.length, 'new game', 'new games')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
+  } else {
+    if (!confirm(`Import ${plural(data.length, 'book')}? Duplicates (by ID) will be skipped.`)) return false;
+    const existingIds = new Set(books.map(b => b.id));
+    const newBooks = data
+      .map(normalizeBook)
+      .map(r => reviveIfDeleted('books', r))
+      .filter(b => !existingIds.has(b.id));
+    books = [...books, ...newBooks];
+    save();
+    renderPage();
+    alert(`Imported ${plural(newBooks.length, 'new book', 'new books')} (${plural(data.length - newBooks.length, 'duplicate')} skipped).`);
+  }
+  return true;
+}
+
+// A file was chosen, from the dialog's button.
 function importData(e) {
   const file = e.target.files[0];
   if (!file) return;
@@ -45,59 +105,7 @@ function importData(e) {
   const reader = new FileReader();
   reader.onload = ev => {
     try {
-      const parsed = JSON.parse(ev.target.result);
-      // New exports wrap the records; older ones are the bare array.
-      const data = Array.isArray(parsed) ? parsed
-                 : (parsed && Array.isArray(parsed.items)) ? parsed.items
-                 : null;
-      if (!data) throw new Error('Expected a JSON array, or an export with an "items" array');
-
-      if (activeTab === 'media') {
-        if (!confirm(`Import ${plural(data.length, 'media item')}? Duplicates (by ID) will be skipped.`)) return;
-        const existingIds = new Set(mediaLibrary.map(m => m.id));
-        const newItems = data
-          .map(normalizeMediaItem)
-          .map(r => reviveIfDeleted('media', r))
-          .filter(m => !existingIds.has(m.id));
-        mediaLibrary = [...mediaLibrary, ...newItems];
-        saveMedia();
-        renderPage();
-        alert(`Imported ${plural(newItems.length, 'new title', 'new titles')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
-      } else if (activeTab === 'wishlist') {
-        if (!confirm(`Import ${plural(data.length, 'wishlist item')}? Duplicates (by ID) will be skipped.`)) return;
-        const existingIds = new Set(bookWishlist.map(w => w.id));
-        const newItems = data
-          .map(normalizeWishlistItem)
-          .map(r => reviveIfDeleted('wishlist', r))
-          .filter(w => !existingIds.has(w.id));
-        bookWishlist = [...bookWishlist, ...newItems];
-        saveWishlist();
-        renderPage();
-        alert(`Imported ${plural(newItems.length, 'new item', 'new items')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
-      } else if (activeTab === 'games') {
-        if (!confirm(`Import ${plural(data.length, 'game')}? Duplicates (by ID) will be skipped.`)) return;
-        const existingIds = new Set(videoGames.map(g => g.id));
-        const newItems = data
-          .map(normalizeVideoGame)
-          .map(r => reviveIfDeleted('games', r))
-          .filter(g => !existingIds.has(g.id));
-        videoGames = [...videoGames, ...newItems];
-        saveGames();
-        renderPage();
-        alert(`Imported ${plural(newItems.length, 'new game', 'new games')} (${plural(data.length - newItems.length, 'duplicate')} skipped).`);
-      } else {
-        if (!confirm(`Import ${plural(data.length, 'book')}? Duplicates (by ID) will be skipped.`)) return;
-        const existingIds = new Set(books.map(b => b.id));
-        const newBooks = data
-          .map(normalizeBook)
-          .map(r => reviveIfDeleted('books', r))
-          .filter(b => !existingIds.has(b.id));
-        books = [...books, ...newBooks];
-        save();
-        renderPage();
-        alert(`Imported ${plural(newBooks.length, 'new book', 'new books')} (${plural(data.length - newBooks.length, 'duplicate')} skipped).`);
-      }
-
+      if (importJsonText(ev.target.result)) closeImportModal();
     } catch (err) {
       alert('Failed to import: ' + err.message);
     }
@@ -106,6 +114,45 @@ function importData(e) {
   reader.readAsText(file);
   e.target.value = '';
 }
+
+// The import dialog: choose a file, or paste the JSON itself. It takes its
+// title from the menu item, which names the list being imported into.
+function openImportModal() {
+  document.getElementById('importTitle').textContent =
+    document.getElementById('settingsImportBtn').textContent.replace('⬆', '').trim();
+  document.getElementById('importText').value = '';
+  importTextStatus('');
+  document.getElementById('importModal').classList.add('open');
+  document.getElementById('importFileBtn').focus();
+}
+
+function closeImportModal() {
+  document.getElementById('importModal').classList.remove('open');
+}
+
+function handleImportBackdrop(e) {
+  if (e.target === document.getElementById('importModal')) closeImportModal();
+}
+
+function importTextStatus(msg) {
+  document.getElementById('importTextStatus').textContent = msg;
+}
+
+// A problem is reported beside the text, which stays put to be corrected.
+function importPastedText() {
+  const text = document.getElementById('importText').value.trim();
+  importTextStatus('');
+  if (!text) { importTextStatus('Paste the JSON text first, or choose a file.'); return; }
+  try {
+    if (importJsonText(text)) closeImportModal();
+  } catch (err) {
+    importTextStatus('Failed to import: ' + err.message);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('importModal')?.classList.contains('open')) closeImportModal();
+});
 
 
 // ─── SCROLL TO TOP BUTTON ─────────────────────────────────────────────

@@ -13,7 +13,8 @@ and can sync between devices through a private GitHub repository.
 - **Adding:** by hand, by search (Open Library for books, TMDb for film and
   TV), or by pointing the camera at a cover or barcode.
 - **Covers:** found automatically, linked, or uploaded.
-- **Import / export** as JSON. `scan_library.py` builds an import file from a
+- **Import / export** as JSON; an import is a chosen file or pasted text.
+  `scan_library.py` builds an import file from a
   Calibre library and/or an Audiobookshelf metadata folder.
 - **Links to your own servers:** with `--abs-url` / `--calibre-url`,
   `scan_library.py` adds a "Where I own this" link to each book in

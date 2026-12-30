@@ -59,7 +59,7 @@
             <span aria-hidden="true">🌗</span> <span id="settingsThemeLabel">Themes</span>
           </button>
           <button class="settings-item" id="settingsExportBtn" onclick="exportData(); closeSettingsMenu()">⬇ Export library</button>
-          <button class="settings-item" id="settingsImportBtn" onclick="document.getElementById('importFile').click(); closeSettingsMenu()">⬆ Import library</button>
+          <button class="settings-item" id="settingsImportBtn" onclick="openImportModal(); closeSettingsMenu()">⬆ Import library</button>
           <button class="settings-item" id="settingsTmdbBtn" onclick="openTmdbKeyModal(); closeSettingsMenu()">🎬 TMDb API key…</button>
           <button class="settings-item" id="settingsHardcoverBtn" onclick="openHardcoverKeyModal(); closeSettingsMenu()">📚 Hardcover token…</button>
           <button class="settings-item" id="settingsGeminiBtn" onclick="openGeminiKeyModal(); closeSettingsMenu()">🔍 Image recognition key…</button>
@@ -762,6 +762,29 @@
       <button class="btn btn-danger" onclick="clearTmdbKey()">Remove</button>
       <button class="btn" onclick="closeTmdbKeyModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveTmdbKey()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── IMPORT MODAL (js/app/app-init.js) ──────────────────────────── -->
+<div class="modal-backdrop" id="importModal" onclick="handleImportBackdrop(event)" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+  <div class="modal">
+    <div class="modal-title" id="importTitle">Import library</div>
+
+    <div class="form-group">
+      <button type="button" class="btn" id="importFileBtn" onclick="document.getElementById('importFile').click()">📄 Choose a file…</button>
+    </div>
+
+    <div class="form-group">
+      <label for="importText">Or paste the text of a JSON file</label>
+      <textarea id="importText" rows="8" autocomplete="off" autocapitalize="off" spellcheck="false"
+                placeholder='{ "items": [ … ] }' aria-describedby="importTextStatus"></textarea>
+      <div class="hint hint-error" id="importTextStatus" role="alert"></div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="closeImportModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="importTextBtn" onclick="importPastedText()">Import pasted text</button>
     </div>
   </div>
 </div>
