@@ -83,6 +83,8 @@ const J = JSON.stringify;
     J(R.seasonsToAdd.map(m => [m.id, m.addSeasons])) === J([[201, [2, 3]]]), J(R.seasonsToAdd));
   check('not on the server: an ebook record, and a film — but not a print-only book',
     J(R.booksNotOnServer.map(b => b.id)) === J([103]) && J(R.mediaNotOnServer.map(m => m.id)) === J([203]), J([R.booksNotOnServer, R.mediaNotOnServer]));
+  check('films and shows held only on Blu-ray, DVD (also a legacy formats list) or streaming are not looked for on the server',
+    !R.mediaNotOnServer.some(m => [204, 205, 206].includes(m.id)), J(R.mediaNotOnServer));
   check('the same book in two Calibre entries is a duplicate on disk',
     R.duplicatesOnDisk.length === 1 && R.duplicatesOnDisk[0].title === 'Dune' && R.duplicatesOnDisk[0].format === 'ebook' && R.duplicatesOnDisk[0].in.length === 2, J(R.duplicatesOnDisk));
   check('a Calibre entry with no files is reported, not imported', R.problems.some(p => /Empty Entry/.test(p)) && !NB['Empty Entry']);

@@ -140,7 +140,11 @@ media = [
     {'id': 200, 'title': 'The Matrix', 'type': 'movie', 'year': '1999', 'tmdbId': 603, 'copies': [{'format': 'bluray'}]},
     {'id': 201, 'title': 'The Expanse', 'type': 'tv', 'year': '2015', 'copies': [{'format': 'bluray', 'seasons': [1]}]},
     {'id': 202, 'title': 'HEAT', 'type': 'movie', 'year': '1995'},
-    {'id': 203, 'title': 'Casablanca', 'type': 'movie', 'year': '1942'},
+    {'id': 203, 'title': 'Casablanca', 'type': 'movie', 'year': '1942', 'copies': [{'format': 'digital'}]},
+    # Held only as discs or streaming: never looked for on the server.
+    {'id': 204, 'title': 'Stalker', 'type': 'movie', 'year': '1979', 'copies': [{'format': 'bluray'}, {'format': 'dvd'}]},
+    {'id': 205, 'title': 'Ran', 'type': 'movie', 'year': '1985', 'formats': ['dvd']},
+    {'id': 206, 'title': 'Twin Peaks', 'type': 'tv', 'year': '1990', 'copies': [{'format': 'streaming'}]},
 ]
 (tmp / 'books.json').write_text(json.dumps({'lastUpdatedOn': '2026-12-01T00:00:00Z', 'items': books}))
 (tmp / 'media.json').write_text(json.dumps(media))   # a bare array, as the data repo stores it
@@ -176,7 +180,7 @@ out['report_txt'] = (tmp / 'out' / 'report.txt').read_text() if (tmp / 'out' / '
     'different': ['The Annotated Sword of Shannara: 35th Anniversary Edition'],
     # A film the scan found under another name than the app's: the app's
     # Server scan view writes this when you pick "Already in library".
-    'sameMedia': {out['new-media.json']['items'][0]['title']: media[-1]['id']}}))
+    'sameMedia': {out['new-media.json']['items'][0]['title']: 203}}))
 p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), '--out', str(tmp / 'out'))
 rep2 = json.loads((tmp / 'out' / 'report.json').read_text())
 out['answered'] = {'status': p.returncode,
@@ -185,7 +189,7 @@ out['answered'] = {'status': p.returncode,
                    'review': [x['why'] for x in rep2['needsALook']],
                    'matches_kept': (tmp / 'out' / 'matches.json').exists(),
                    'media_answered': out['new-media.json']['items'][0]['title'],
-                   'media_answered_id': media[-1]['id'],
+                   'media_answered_id': 203,
                    'new_media': [m['title'] for m in rep2['newMedia']],
                    'media_missing_ids': [m['id'] for m in rep2['mediaNotOnServer']],
                    'media_missing_before': [m['id'] for m in out['report.json']['mediaNotOnServer']]}
