@@ -105,7 +105,7 @@ const GAMES = [{ id: 1750000000020, title: 'Mass Effect', status: 'completed', p
   await page.fill('#f-title', 'DUNE'); await page.fill('#f-author', 'herbert frank'); await page.waitForTimeout(300);
   await page.locator('#f-dup button', { hasText: 'Open it' }).click(); await page.waitForTimeout(300);
   check('"Open it" switches to editing the existing book',
-    await page.evaluate(() => document.getElementById('modalTitle').textContent === 'Edit book' && document.getElementById('f-title').value === 'Dune' && editingId === 1750000000001));
+    await page.evaluate(() => document.getElementById('modalTitle').textContent === 'Edit book – Dune' && document.getElementById('f-title').value === 'Dune' && editingId === 1750000000001));
   check('and no warning shows while editing it', (await note('f-dup')).hidden);
   await page.fill('#f-notes', 'reread'); await page.click('button[onclick="saveBook()"]'); await page.waitForTimeout(400);
   check('saving an edit goes through in one tap', await page.evaluate(() => books.find(b => b.id === 1750000000001).notes) === 'reread');
@@ -146,7 +146,7 @@ const GAMES = [{ id: 1750000000020, title: 'Mass Effect', status: 'completed', p
   check('a game already in the library names its platforms', !n.hidden && /“Mass Effect” on PC, Xbox/.test(n.text), n.text);
   check('and offers to add it as another copy instead', /Add it as another copy/.test(n.text) && /Add as another copy/.test(n.text), n.text);
   await page.locator('#g-dup button', { hasText: 'Open it' }).click(); await page.waitForTimeout(300);
-  check('"Open it" opens the existing game for editing', await page.evaluate(() => gameEditingId === 1750000000020 && document.getElementById('gameModalTitle').textContent === 'Edit game'));
+  check('"Open it" opens the existing game for editing', await page.evaluate(() => gameEditingId === 1750000000020 && document.getElementById('gameModalTitle').textContent === 'Edit game – Mass Effect'));
   await page.evaluate(() => closeGameModal());
 
   // ── 8. Cost at real size ────────────────────────────────────────────

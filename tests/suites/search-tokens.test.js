@@ -1,6 +1,6 @@
 // Search on every tab matches each word of the query, anywhere and in any
 // order — not the whole query as one run of text — and ignores accents and
-// typographic punctuation.
+// typographic punctuation, and punctuation left out of either side.
 const { launch, BASE, reporter } = require('../lib');
 const { check, finish, crash } = reporter();
 const J = JSON.stringify;
@@ -10,18 +10,24 @@ const BOOKS = [
   { id: 1700000000002, title: 'One Hundred Years of Solitude', author: 'Gabriel García Márquez', status: 'want', formats: ['physical'] },
   { id: 1700000000003, title: 'Ender’s Game', author: 'Orson Scott Card', status: 'want', formats: ['ebook'] },
   { id: 1700000000004, title: 'The Hobbit', author: 'J. R. R. Tolkien', status: 'read', formats: ['physical'] },
+  { id: 1700000000005, title: "Survivor's Quest", author: 'Timothy Zahn', status: 'want', formats: ['physical'] },
+  { id: 1700000000006, title: 'Edgedancer', author: 'Brandon Sanderson', series: 'The Stormlight Archive #12.5', status: 'want', formats: ['ebook'] },
+  { id: 1700000000007, title: 'Dungeons and Dragons', author: 'Gary Gygax', status: 'want', formats: ['physical'] },
 ];
 const MEDIA = [
   { id: 1700000000101, title: 'Airplane!', type: 'movie', year: '1980', genre: ['Comedy'], status: 'want', formats: ['dvd'] },
   { id: 1700000000102, title: 'Amélie', type: 'movie', year: '2001', genre: ['Romance'], status: 'want', formats: ['bluray'] },
+  { id: 1700000000103, title: 'Spider-Man', type: 'movie', year: '2002', genre: ['Action'], status: 'want', formats: ['dvd'] },
 ];
 const GAMES = [
   { id: 1700000000201, title: 'Hades', genre: ['Roguelike'], status: 'want', platforms: [{ platform: 'steam', formats: ['digital'] }] },
   { id: 1700000000202, title: 'Celeste', genre: ['Platformer'], status: 'want', platforms: [{ platform: 'ps4', formats: ['physical'] }] },
+  { id: 1700000000203, title: "Baldur's Gate", genre: ['RPG'], status: 'want', platforms: [{ platform: 'steam', formats: ['digital'] }] },
 ];
 const WISH = [
   { id: 1700000000301, type: 'book', title: 'Piranesi', creator: 'Susanna Clarke' },
   { id: 1700000000302, type: 'movie', title: 'Dune: Part Two', creator: 'Denis Villeneuve' },
+  { id: 1700000000303, type: 'book', title: 'The Handmaid’s Tale', creator: 'Margaret Atwood' },
 ];
 
 (async () => {
@@ -62,6 +68,22 @@ const WISH = [
     ['games', 'roguelike steam', ['Hades'], 'genre and platform'],
     ['wishlist', 'piranesi clarke', ['Piranesi'], 'title and creator'],
     ['wishlist', 'dune villeneuve', ['Dune: Part Two'], 'title and creator, past punctuation'],
+    ['books', "Survivor's Quest", ["Survivor's Quest"], 'with its apostrophe'],
+    ['books', 'Survivors Quest', ["Survivor's Quest"], 'without its apostrophe'],
+    ['books', 'enders game', ['Ender’s Game'], 'without a curly apostrophe'],
+    ['books', 'hobbit!', ['The Hobbit'], 'punctuation the title does not have'],
+    ['books', 'jrr tolkien', ['The Hobbit'], 'spaced initials typed as one word'],
+    ['books', 'J.R.R. Tolkien', ['The Hobbit'], 'spaced initials typed without the spaces'],
+    ['books', 'dungeons & dragons', ['Dungeons and Dragons'], 'a word that is only punctuation is skipped'],
+    ['books', 'stormlight #12.5', ['Edgedancer'], 'a series number'],
+    ['books', 'stormlight #125', [], 'a decimal point is not optional'],
+    ['books', 'stormlight #2', [], 'nor is the # of a series number'],
+    ['books', '!', [], 'punctuation alone is matched as typed'],
+    ['media', 'spiderman', ['Spider-Man'], 'a hyphen left out'],
+    ['media', 'spider man', ['Spider-Man'], 'a hyphen typed as a space'],
+    ['media', '!', ['Airplane!'], 'punctuation alone is matched as typed'],
+    ['games', 'baldurs gate', ["Baldur's Gate"], 'without its apostrophe'],
+    ['wishlist', 'handmaids tale', ['The Handmaid’s Tale'], 'without its apostrophe'],
   ];
   for (const [tab, q, want, what] of cases) {
     const got = await search(tab, q);

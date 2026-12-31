@@ -9,15 +9,22 @@
 // view, which lists the stories of a series that live in anthologies.
 //
 // Rows: _stories = [{ title, author, name, number, book, read }], name/number
-// being the two halves of the story's series, book/read its two ticks. A paste box takes a whole contents list.
+// being the two halves of the story's series, book/read its two ticks; a story
+// already saved also carries `was` (its series then) and its reading-order places. A paste box takes a whole contents list.
 
 let _stories = [];
+// Whether this form has already put Anthology in the book's genres. Once per
+// opening, and never for a book that came in with stories: a pill the user
+// took off stays off when they add another story.
+let _anthologyTagged = false;
 
 function setStories(stories) {
   _stories = (stories || []).map(st => {
     const sp = splitSeries(st.series);
-    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read };
+    return { title: st.title || '', author: st.author || '', name: sp.name, number: sp.number, book: !!st.book, read: !!st.read,
+      was: sp.name, chronoOrder: st.chronoOrder, customOrder: st.customOrder, customOrders: st.customOrders };
   });
+  _anthologyTagged = _stories.length > 0;
   const box = document.getElementById('f-stories-paste');
   if (box) { box.value = ''; box.hidden = true; }
   document.getElementById('f-stories-paste-go')?.setAttribute('hidden', '');
@@ -38,7 +45,10 @@ function storiesForSave() {
   const spell = storySeriesSpellings();
   return normalizeStories(_stories.map(st => {
     const name = spell.get(textKey(st.name)) || st.name.trim();
-    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read };
+    // Its places in reading orders stay while it stays in the same series.
+    const keep = st.was && seriesKey(st.was) === seriesKey(name);
+    return { title: st.title, author: st.author, series: joinSeries(name, st.number.trim()), book: st.book, read: st.read,
+      ...(keep ? { chronoOrder: st.chronoOrder, customOrder: st.customOrder, customOrders: st.customOrders } : {}) };
   }));
 }
 
@@ -87,8 +97,28 @@ function toggleStoryFlag(i, field) {
   document.querySelector(`#f-stories [data-story="${i}"] [data-field="${field}"]`)?.focus();
 }
 
+// The series a new story starts in: the book's own, as the form has it now —
+// its sub-series when it names one (so a Horus Heresy omnibus filed under
+// Warhammer 40,000 gives its stories The Horus Heresy), else its series.
+// The number is left for the story's own place. Typing over it, or clearing
+// it, is how a story says otherwise.
+function parentStorySeries() {
+  const val = id => splitSeries(document.getElementById(id)?.value || '').name.trim();
+  return val('f-subseries') || val('f-series');
+}
+
+// The first story added to a book gives it the genre Anthology, as a pill the
+// user can see and take off before saving (in the library's own spelling, if
+// it has one; nothing if the book already has it).
+function tagAnthology() {
+  if (_anthologyTagged) return;
+  _anthologyTagged = true;
+  addGenreValues('f-genre', ['Anthology']);
+}
+
 function addStory() {
-  _stories.push({ title: '', author: '', name: '', number: '', book: false, read: false });
+  _stories.push({ title: '', author: '', name: parentStorySeries(), number: '', book: false, read: false });
+  tagAnthology();
   renderStories();
   document.querySelector(`#f-stories [data-story="${_stories.length - 1}"] [data-field="title"]`)?.focus();
 }
@@ -105,11 +135,13 @@ function moveStory(i, by) {
 
 // ── Paste a contents list: one story per line, "Title | Author | Series #N"
 // (the author and series optional; a tab does as well as a bar). A line
-// "Title | | Series #N" leaves the author out. ──
+// "Title | | Series #N" leaves the author out; a line with no series takes
+// the book's, as an added story does. ──
 function parseStoryLines(text) {
+  const parent = parentStorySeries();
   return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(line => {
     const [title = '', author = '', series = ''] = line.split(/\s*[|\t]\s*/);
-    const sp = splitSeries(series);
+    const sp = series.trim() ? splitSeries(series) : { name: parent, number: '' };
     return { title: title.trim(), author: author.trim(), name: sp.name, number: sp.number, book: false, read: false };
   }).filter(st => st.title);
 }
@@ -126,6 +158,7 @@ function addPastedStories() {
   const rows = parseStoryLines(box.value);
   if (!rows.length) { box.focus(); return; }
   _stories.push(...rows);
+  tagAnthology();
   box.value = ''; box.hidden = true;
   document.getElementById('f-stories-paste-go').setAttribute('hidden', '');
   renderStories();
@@ -170,8 +203,8 @@ function storiesLine(b) {
   return `Anthology · ${n} stor${n === 1 ? 'y' : 'ies'}${read ? ` · ${read} read` : ''}`;
 }
 
-// "Also in": the anthologies with a story in this book's series, for a
-// book's detail sheet — each opens that anthology.
+// "Series stories in anthologies": other stories in this book's series that
+// live in anthologies, for a book's detail sheet — each opens that anthology.
 function anthologiesOfBook(b) {
   const sp = splitSeries(b.series);
   if (!sp.name) return '';

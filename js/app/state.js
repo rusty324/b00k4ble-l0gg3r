@@ -58,7 +58,7 @@ let mediaLibrary = JSON.parse(localStorage.getItem('mediaLibrary') || '[]')
 let mediaEditingId = null;
 let mediaRating = 0;
 let mediaFilters = { type: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let mediaSort = readSortPref('media', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'updated-desc'], 'added-desc');
+let mediaSort = readSortPref('media', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'copies-desc', 'updated-desc'], 'added-desc');
 let mediaSearch = '';
 let mediaSearchTimer = null;
 
@@ -68,7 +68,7 @@ let videoGames = JSON.parse(localStorage.getItem('videoGames') || '[]')
 let gameEditingId = null;
 let gameRating = 0;
 let gameFilters = { platform: newFacet(), store: newFacet(), status: newFacet(), format: newFacet(), genres: newFacet() };
-let gameSort = readSortPref('games', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'updated-desc'], 'added-desc');
+let gameSort = readSortPref('games', ['added-desc', 'added-asc', 'title-asc', 'title-desc', 'rating-desc', 'copies-desc', 'updated-desc'], 'added-desc');
 let gameSearch = '';
 let gameSearchTimer = null;
 

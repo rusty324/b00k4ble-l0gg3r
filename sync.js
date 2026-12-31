@@ -424,34 +424,116 @@ function historySection() {
         h('button', { class: 'btn btn-sm', onclick: () => preview(collection, v) }, 'Preview')))));
   }
 
+  // The steps of a restore, shown as a bar that fills as each one finishes,
+  // with what is happening now beside it. Putting the records back is quick
+  // and local; the upload reads the repo, merges and writes, which is what
+  // takes a while on a big library or a slow connection.
+  const RESTORE_STEPS = ['Putting records back on this device', 'Uploading to the data repo', 'Done'];
+  function progressBox() {
+    const bar = h('progress', { id: 'ghRestoreProgress', max: RESTORE_STEPS.length - 1, value: 0 });
+    const label = h('p', { class: 'muted', id: 'ghRestoreStep' });
+    const box = h('div', { class: 'gh-restore-progress' }, bar, label);
+    const step = (i, text) => {
+      bar.value = i;
+      bar.setAttribute('aria-valuetext', text || RESTORE_STEPS[i]);
+      label.textContent = text || `${RESTORE_STEPS[i]}${i < RESTORE_STEPS.length - 1 ? '…' : ''}`;
+    };
+    return { box, step };
+  }
+
+  // Resolves once `collection`'s upload has landed in the repo ('ok'), failed
+  // ('error', with the message), or is left queued: offline, no connection
+  // set up, or a network failure that a later retry will send ('queued').
+  function uploadSettled(collection) {
+    const path = store.files[collection];
+    return new Promise((resolve) => {
+      let off = () => {};
+      const finish = (r) => { off(); clearTimeout(timer); resolve(r); };
+      const look = () => {
+        const s = store.syncStatus();
+        if (!store.cache.isDirty(path)) return finish({ status: 'ok' });
+        if (s.status === 'error') return finish({ status: 'error', error: s.error });
+        if (!s.connected || !navigator.onLine || (s.status === 'pending' && s.error)) return finish({ status: 'queued', error: s.error });
+      };
+      // Past this the upload carries on without the dialog waiting for it.
+      const timer = setTimeout(() => finish({ status: 'slow' }), 120000);
+      off = store.onChange((e) => { if (e.type === 'sync-status') look(); });
+      look();
+    });
+  }
+
   async function preview(collection, v) {
-    say(`Reading the version from ${v.date ? when(v.date) : v.sha.slice(0, 7)}…`);
+    const label = v.date ? when(v.date) : v.sha.slice(0, 7);
+    out.replaceChildren(h('div', { class: 'gh-restore-progress' },
+      h('progress', { id: 'ghReadProgress' }),
+      h('p', { class: 'muted' }, `Reading the version from ${label}…`)));
     let records;
     try { records = await store.readVersion(collection, v.sha); } catch (e) { say(`Couldn't read that version: ${e.message}`, true); return; }
     const p = window.previewRestore(collection, records);
-    const changes = p.back.length + p.revert.length;
-    const lines = [
-      `That version of ${LABELS[collection].toLowerCase()} has ${plural(p.total, 'record')}.`,
-      `Restoring it brings back ${plural(p.back.length, 'record')} that ${p.back.length === 1 ? 'is' : 'are'} gone now, `
-        + `and puts ${plural(p.revert.length, 'record')} back to how ${p.revert.length === 1 ? 'it was' : 'they were'} then.`,
-      `${plural(p.same, 'record')} ${p.same === 1 ? 'is' : 'are'} unchanged. `
-        + `${plural(p.keptNew, 'record')} added since ${p.keptNew === 1 ? 'stays' : 'stay'} as ${p.keptNew === 1 ? 'it is' : 'they are'}.`,
-    ];
-    const restoreBtn = h('button', {
-      class: 'btn btn-primary', id: 'ghRestore', disabled: !changes,
-      onclick: () => {
-        if (!confirm(`Restore ${LABELS[collection].toLowerCase()} from ${v.date ? when(v.date) : v.sha.slice(0, 7)}?\n\n`
-          + `${plural(p.back.length, 'record')} come back and ${plural(p.revert.length, 'record')} change back. `
-          + 'The current version stays in the repo history, so this can be undone by restoring it.')) return;
-        const done = window.restoreVersion(collection, records);
-        say(`Restored: ${plural(done.back.length, 'record')} brought back, ${plural(done.revert.length, 'record')} reverted. Uploading…`);
-        toast(`${LABELS[collection]} restored from ${v.date ? when(v.date) : v.sha.slice(0, 7)}`);
-      },
-    }, changes ? 'Restore this version' : 'Nothing to restore');
-    out.replaceChildren(
-      h('div', { class: 'gh-restore-preview', id: 'ghRestorePreview' }, lines.map(t => h('p', {}, t))),
-      h('div', { class: 'field-row' }, restoreBtn,
-        h('button', { class: 'btn', onclick: showVersions }, 'Back to versions')));
+    const name = LABELS[collection].toLowerCase();
+
+    // Keep what was added since (the default), or go back to exactly that version.
+    const keepBox = h('input', { type: 'checkbox', id: 'ghRestoreKeepNew', checked: true, disabled: !p.keptNew });
+    const keepRow = h('label', { class: 'toggle-row gh-restore-keep' }, keepBox,
+      p.keptNew ? `Keep the ${plural(p.keptNew, 'record')} added since this version`
+                : 'Keep records added since this version (there are none)');
+    const fate = h('p', { id: 'ghRestoreNewFate' });
+    const summary = h('div', { class: 'gh-restore-preview', id: 'ghRestorePreview' },
+      h('p', {}, `That version of ${name} has ${plural(p.total, 'record')}.`),
+      h('p', {}, `Restoring it brings back ${plural(p.back.length, 'record')} that ${p.back.length === 1 ? 'is' : 'are'} gone now, `
+        + `and puts ${plural(p.revert.length, 'record')} back to how ${p.revert.length === 1 ? 'it was' : 'they were'} then.`),
+      h('p', {}, `${plural(p.same, 'record')} ${p.same === 1 ? 'is' : 'are'} unchanged.`),
+      fate);
+    const restoreBtn = h('button', { class: 'btn btn-primary', id: 'ghRestore', onclick: () => run() });
+    const backBtn = h('button', { class: 'btn', onclick: showVersions }, 'Back to versions');
+    const paint = () => {
+      const keep = keepBox.checked;
+      const changes = p.back.length + p.revert.length + (keep ? 0 : p.keptNew);
+      fate.textContent = !p.keptNew ? 'Nothing has been added since.'
+        : keep ? `${plural(p.keptNew, 'record')} added since ${p.keptNew === 1 ? 'stays' : 'stay'} as ${p.keptNew === 1 ? 'it is' : 'they are'}.`
+        : `${plural(p.keptNew, 'record')} added since ${p.keptNew === 1 ? 'is' : 'are'} deleted, so ${name} ends up exactly as that version had ${p.total === 1 ? 'it' : 'them'}.`;
+      fate.className = keep ? '' : 'hint-error';
+      restoreBtn.disabled = !changes;
+      restoreBtn.className = keep ? 'btn btn-primary' : 'btn btn-primary btn-danger';
+      restoreBtn.textContent = !changes ? 'Nothing to restore'
+        : keep ? 'Restore this version' : `Restore and delete ${plural(p.keptNew, 'record')}`;
+    };
+    keepBox.addEventListener('change', paint);
+    paint();
+
+    async function run() {
+      const keepNew = keepBox.checked;
+      const ask = `Restore ${name} from ${label}?\n\n`
+        + `${plural(p.back.length, 'record')} come back and ${plural(p.revert.length, 'record')} change back. `
+        + (keepNew || !p.keptNew ? ''
+          : `\n\nThis also DELETES the ${plural(p.keptNew, 'record')} added to ${name} since then, on every synced device. `)
+        + 'The current version stays in the repo history, so this can be undone by restoring it.';
+      if (!confirm(ask)) return;
+      const prog = progressBox();
+      keepBox.disabled = restoreBtn.disabled = backBtn.disabled = true;
+      out.appendChild(prog.box);
+      prog.step(0);
+      // Let the bar paint before the (synchronous) restore and re-render.
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+      let done;
+      try { done = window.restoreVersion(collection, records, { keepNew }); } catch (e) {
+        prog.step(0, `Couldn't restore: ${e.message}`); backBtn.disabled = false; return;
+      }
+      const what = [`${plural(done.back.length, 'record')} brought back`, `${plural(done.revert.length, 'record')} reverted`]
+        .concat(done.removed.length ? [`${plural(done.removed.length, 'record')} deleted`] : []).join(', ');
+      toast(`${LABELS[collection]} restored from ${label}`);
+      prog.step(1);
+      const up = await uploadSettled(collection);
+      if (up.status === 'ok') prog.step(2, `Done: ${what}, and uploaded.`);
+      else if (up.status === 'error') prog.step(1, `Restored on this device (${what}), but the upload failed: ${up.error?.message || 'see the sync status'}.`);
+      else if (up.status === 'slow') prog.step(1, `Restored on this device (${what}). The upload is still running; it carries on in the background.`);
+      else prog.step(1, `Restored on this device (${what}). The upload is queued and goes up once this device can reach the data repo.`);
+      prog.box.classList.toggle('gh-restore-failed', up.status === 'error');
+      backBtn.disabled = false;
+    }
+
+    out.replaceChildren(summary, keepRow,
+      h('div', { class: 'field-row gh-restore-actions' }, restoreBtn, backBtn));
   }
 
   return {
@@ -469,7 +551,7 @@ function historySection() {
       h('p', { class: 'muted' },
         'Every upload is a commit in the data repo. Pick an earlier version to bring back what it held: '
         + 'deleted or lost records come back and changed ones go back to how they were. '
-        + 'Records added since are kept.'),
+        + 'Records added since are kept, unless you turn that off to go back to exactly that version.'),
       h('div', { class: 'field-row' }, pick,
         h('button', { class: 'btn', id: 'ghShowVersions', onclick: showVersions }, 'Show versions')),
       out),

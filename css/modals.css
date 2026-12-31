@@ -105,6 +105,7 @@
 
 .modal { background: var(--surface); border-radius: 14px; border: 1px solid var(--border-mid); width: 100%; max-width: 520px; padding: 1.75rem; max-height: 90vh; overflow-y: auto; }
 .modal-title { font-family: 'Playfair Display', serif; font-size: 1.3rem; font-weight: 500; color: var(--amber-900); margin-bottom: 1.25rem; }
+.modal-title-name { font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
 .form-group { margin-bottom: 1rem; }
 
 label { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 0.4rem; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -643,7 +644,15 @@ img.vol-row-tile { object-fit: cover; }
 .gh-log-when { font-variant-numeric: tabular-nums; opacity: .75; }
 .gh-log-shrank { color: var(--coral-600); }
 .gh-version .btn { margin-left: 6px; }
-.gh-restore-preview p { margin: 4px 0; }
+.gh-restore-preview p { margin: 4px 0; font-size: 14px; }
+/* A <label>: undo the uppercased form-label look */
+.gh-restore-keep { text-transform: none; letter-spacing: normal; font-size: 14px; color: var(--text); margin: 6px 0; }
+.gh-restore-actions { flex-wrap: wrap; }
+.gh-restore-actions .btn { white-space: normal; }
+.gh-restore-progress { margin: 10px 0 4px; }
+.gh-restore-progress progress { width: 100%; height: 8px; accent-color: var(--owned); }
+.gh-restore-progress p { margin: 4px 0; }
+.gh-restore-failed p { color: var(--coral-600); }
 .order-actions { flex-wrap: wrap; }
 
 /* Server scan (js/app/server-scan.js) */
@@ -658,3 +667,30 @@ img.vol-row-tile { object-fit: cover; }
 .ss-pick .ss-hits { display: flex; flex-direction: column; gap: 0.2rem; }
 .ss-pick .ss-hits button { text-align: left; }
 .ss-note { font-size: 13px; }
+
+/* The arranger's buttons stay in view however long the list: stuck to the
+   bottom of the scrolling .modal (its padding is 1.75rem). */
+#orderBody .order-actions { position: sticky; bottom: -1.75rem; z-index: 3; margin: 1rem -1.75rem -1.75rem; padding: 0.75rem 1.75rem;
+  background: var(--surface); border-top: 1px solid var(--border); }
+
+/* Stories in a reading order (js/app/reading-orders.js) */
+.sed-card.is-story { border-style: dashed; }
+/* Missing books: dotted, with a box for the title. */
+.sed-card.is-gap { border-style: dotted; background: var(--surface-2, transparent); }
+.sed-card .order-gap-title { width: 100%; font-weight: 600; }
+.order-add-gap { margin-top: 0.6rem; min-height: 44px; }
+.sed-card .order-drop { flex: none; padding: 2px 8px; min-height: 0; }
+.order-num { min-width: 2.6em; background: none; border: 0; border-radius: 6px; padding: 2px 4px; font: inherit; font-weight: 600; color: var(--amber-800);
+  text-align: left; cursor: text; text-decoration: underline dotted; text-underline-offset: 3px; }
+.order-num:hover { background: var(--amber-50, rgba(180,83,9,.08)); }
+.order-num-input { flex: none; width: 2.6em !important; padding: 2px 2px !important; font-size: 14px !important; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .order-num-input { font-size: 16px !important; } }
+.order-name-row { margin: 0.25rem 0 0.75rem; }
+.order-name-row input { max-width: 22rem; }
+.order-name-error { margin-top: 0.3rem; font-size: 13px; color: var(--coral-600); }
+.order-stories-head { margin: 1rem 0 0.4rem; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.order-stories { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.order-stories li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--border, #ccc); border-radius: 10px; }
+.order-gap-adds { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+.order-gap-adds .order-add-gap { margin-top: 0; }
+.order-add-wish { min-height: 44px; max-width: 22rem; }

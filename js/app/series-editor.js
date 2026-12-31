@@ -283,8 +283,11 @@ function saveSeriesEditor() {
     const next = { ...r, series, subseries };
     // Ignored gaps belong to a series (books): moving to another drops them,
     // and so do its places in that series' reading orders.
-    if (kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r)) Object.assign(next, { ignoredGaps: [], chronoOrder: null, customOrder: null });
+    const left = kind === 'books' && seriesKey(splitSeries(series).name) !== seriesKeyOf(r);
+    if (left) Object.assign(next, { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null, orderGaps: null });
     arr[i] = SERIES_NORMALIZE[kind](next);
+    // …but its missing-book rows stay with the series it left, on another of its books.
+    if (left) handOverOrderGaps(arr, r, r.id);
     changed++;
   }
   const kept = _sed.rows.length, out = _sed.out.size;
@@ -343,7 +346,7 @@ function dragList(handles, active, onDrop) {
     card.classList.remove('sed-dragging');
     card.style.transform = '';
     if (!active()) return;
-    onDrop([...card.parentElement.querySelectorAll('[data-id]')].map(c => Number(c.dataset.id)));
+    onDrop([...card.parentElement.querySelectorAll('[data-id]')].map(c => /^-?\d+$/.test(c.dataset.id) ? Number(c.dataset.id) : c.dataset.id));
   };
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);

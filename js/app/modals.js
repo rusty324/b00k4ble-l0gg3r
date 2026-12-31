@@ -2,6 +2,21 @@
 // books, wishlist, media, and games (including the store-link
 // autofill). Split out of app.js.
 
+// An edit form's header names what it edits ("Edit book – Dune"), so the
+// Details, Copies and other form tabs never leave you unsure which item is
+// open. The name sits in its own span (lighter, allowed to wrap) and is set as
+// text, never HTML. Add forms set the header's textContent, which clears it.
+function setEditHeader(headerId, label, name) {
+  const h = document.getElementById(headerId);
+  h.textContent = label;
+  name = (name || '').trim();
+  if (!name) return;
+  const span = document.createElement('span');
+  span.className = 'modal-title-name';
+  span.textContent = ' – ' + name;
+  h.append(span);
+}
+
 // ─── BOOK MODAL ───────────────────────────────────────────────────────
 function openAddModal() {
   editingId     = null;
@@ -39,7 +54,7 @@ function openEditModal(id) {
   editingId     = id;
   currentRating = b.rating || 0;
 
-  document.getElementById('modalTitle').textContent = 'Edit book';
+  setEditHeader('modalTitle', 'Edit book', b.title);
   document.getElementById('f-title').value  = b.title;
   document.getElementById('f-subtitle').value = b.subtitle || '';
   document.getElementById('f-year').value = b.year || '';
@@ -92,6 +107,10 @@ function gotWishlistItem(id) {
     set('f-title', w.title); set('f-author', w.creator); set('f-notes', w.notes);
     if (w.isbn) fillBookCopy({ isbn: cleanIsbn(w.isbn) });
     setLinksField('f', w.links || []);
+    // Held as a missing book in a series' reading order: that series, so the
+    // book takes the row's place on save (reading-orders.js placeWishedBook).
+    const held = books.find(b => b.series && Object.values(b.orderGaps || {}).some(l => l.some(g => g.wish === id)));
+    if (held) set('f-series', splitSeries(held.series).name);
     document.getElementById('modalTitle').textContent = MOVE_TITLE;
   } else if (kind === 'media') {
     openMediaModal(null);
@@ -110,13 +129,26 @@ function gotWishlistItem(id) {
   // Set after the open* call, which resets the form state this lives beside.
   _wishlistMove = { id, kind, title: w.title };
   paintDup(kind);              // already in the library? say so before the save
+  // A Goodreads link fills in the rest of the book, then goes (goodreads-fill.js).
+  if (kind === 'books') fillFromGoodreads(w.links, w.title, w.creator);
 }
 
 // After a successful add on `kind`'s form.
-function completeWishlistMove(kind) {
+// `added`: the book the form just saved, which takes the place of any
+// reading-order row standing for the wishlist item (reading-orders.js).
+function completeWishlistMove(kind, added) {
   const move = _wishlistMove;
   if (!move || move.kind !== kind) return;
   _wishlistMove = null;
+  if (kind === 'books') {
+    const before = JSON.stringify(books.map(b => b.orderGaps || null));
+    placeWishedBook(move.id, added);
+    if (JSON.stringify(books.map(b => b.orderGaps || null)) !== before) save();
+    // The description found through a Goodreads link: derived data, kept
+    // locally like any found blurb (blurbs.js).
+    if (move.blurb && added && !added.blurb) setBlurb('books', added.id,
+      { blurb: move.blurb.text, blurbSource: move.blurb.source, blurbUrl: move.blurb.url }, BLURB_SAVE_LOCAL);
+  }
   bookWishlist = bookWishlist.filter(w => w.id !== move.id);
   saveWishlist();
   flashBanner(`Moved “${move.title}” from your wishlist into your library.`);
@@ -213,20 +245,25 @@ function saveBook() {
   // Only a Read book has one; normalizeBook enforces the same.
   const finished = status === 'read' ? document.getElementById('f-finished').value.trim() : '';
 
+  let added = null;
   if (editingId !== null) {
     const i = books.findIndex(b => b.id === editingId);
     if (i !== -1) {
       // Ignored gaps belong to a series: a book moved to another one leaves them behind.
       const sameSeries = seriesKey(splitSeries(series).name) === seriesKey(splitSeries(books[i].series).name);
+      const was = books[i];
       books[i] = normalizeBook({ ...books[i], ...renamedBlurb(books[i], title), title, subtitle, year, author, finished, series, subseries, subsubseries, genre, copies, stories: storiesForSave(), status, notes, rating: currentRating, coverUrl, links,
-        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null }) });
+        ...(sameSeries ? {} : { ignoredGaps: [], chronoOrder: null, customOrder: null, customOrders: null, orderGaps: null }) });
+      // Its missing-book rows in the old series' orders stay with that series.
+      if (!sameSeries) handOverOrderGaps(books, was, editingId);
     }
   } else {
-    books.push(normalizeBook({ id: newId(), title, subtitle, year, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links }));
+    added = normalizeBook({ id: newId(), title, subtitle, year, author, finished, series, subseries, subsubseries, stories: storiesForSave(), genre, copies, status, notes, rating: currentRating, coverUrl, links });
+    books.push(added);
   }
 
   save();
-  if (editingId === null) completeWishlistMove('books');
+  if (editingId === null) completeWishlistMove('books', added);
   closeModal();
   render();
   return true;
@@ -471,7 +508,7 @@ function openMediaModal(id) {
     if (!m) return;
     mediaEditingId = id;
     mediaRating    = m.rating || 0;
-    document.getElementById('mediaModalTitle').textContent = 'Edit title';
+    setEditHeader('mediaModalTitle', 'Edit title', m.title);
     document.getElementById('m-title').value = m.title || '';
     document.getElementById('m-year').value  = m.year  || '';
     setGenreValues('m-genre', m.genre);
@@ -1006,7 +1043,7 @@ function openGameModal(id) {
     if (!g) return;
     gameEditingId = id;
     gameRating    = g.rating || 0;
-    document.getElementById('gameModalTitle').textContent = 'Edit game';
+    setEditHeader('gameModalTitle', 'Edit game', g.title);
     document.getElementById('g-title').value    = g.title || '';
     document.getElementById('g-year').value     = g.year  || '';
     setGenreValues('g-genre', g.genre);

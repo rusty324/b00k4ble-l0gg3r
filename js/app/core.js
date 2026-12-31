@@ -368,12 +368,33 @@ function foldPunct(s) {
 // spelling finds either.
 const searchFold = s => foldPunct(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Punctuation a search may leave out. Kept, because dropping them changes
+// what is asked for: "#" ("#1" is a place in a series, "1" is in every ISBN)
+// and a decimal point ("#1.5" is not "#15").
+const SEARCH_PUNCT = /(\d\.(?=\d))|(?!#)\p{P}/gu;
+const dropPunct = (s, to) => s.replace(SEARCH_PUNCT, (m, decimal) => decimal || to);
+// Folded text with its punctuation closed up ("survivor's" → "survivors",
+// "j. r. r." → "jrr") and opened out ("spider-man" → "spider man"): people
+// type either.
+const punctClosed = s => dropPunct(s.replace(/(^|[^\p{L}\p{N}])(\p{L}\.(?:\s+\p{L}\.)+)/gu,
+  (m, before, initials) => before + initials.replace(/\s+/g, '')), '');
+const punctOpened = s => dropPunct(s, ' ').replace(/\s+/g, ' ').trim();
+
 // Whether every word of the query appears somewhere in the text, in any
 // order, together or apart: "dresden butcher" finds Storm Front by its
-// series and author. An empty query matches everything.
+// series and author. Punctuation missing from either side is no mismatch:
+// "survivors quest" finds Survivor's Quest. A word that is only punctuation
+// ("&") counts only when the query has nothing else. An empty query matches
+// everything.
 function matchesAll(haystack, query) {
   const text = searchFold(haystack);
-  return searchFold(query).split(/\s+/).filter(Boolean).every(w => text.includes(w));
+  const words = searchFold(query).split(/\s+/).filter(Boolean);
+  const worded = words.filter(w => punctClosed(w));
+  if (!worded.length) return words.every(w => text.includes(w));
+  let closed, opened;
+  return worded.every(w => text.includes(w)
+    || (closed ??= punctClosed(text)).includes(punctClosed(w))
+    || (opened ??= punctOpened(text)).includes(punctOpened(w)));
 }
 // Two names that mean the same thing — series, genre, author, DLC: case,
 // spacing and typographic punctuation aside.
@@ -475,6 +496,13 @@ function normalizeStories(raw) {
     if (series) story.series = series;
     if (s.book === true) story.book = true;
     if (s.read === true) story.read = true;
+    // Its place in its series' arranged reading orders (reading-orders.js),
+    // as a book holds one: only while it is in a series.
+    if (series) {
+      for (const k of ['chronoOrder', 'customOrder']) { const n = Number(s[k]); if (s[k] != null && s[k] !== '' && Number.isFinite(n) && n > 0) story[k] = n; }
+      const named = normalizeCustomOrders(s.customOrders);
+      if (named) story.customOrders = named;
+    }
     out.push(story);
   }
   return out;
@@ -989,6 +1017,10 @@ function bookFieldsFromCopies(copies) {
 // What the old title-level fields used to say, from the copies. Nothing
 // stores these any more; every reader asks here.
 const formatsOf = r => [...new Set((r.copies || []).map(c => c.format).filter(Boolean))];
+// The "Most copies" sort on Books, Movies & TV and Games: every copy counts,
+// whatever its format, and equal counts go by title.
+const byCopies = (a, b) => (b.copies || []).length - (a.copies || []).length ||
+  titleSortKey(a.title).localeCompare(titleSortKey(b.title));
 const platformsOf = g => gamePlatformsFromCopies(g.copies || []);
 const bookNarrator = b => bookFieldsFromCopies(b.copies || []).narrator;
 const bookAsin = b => bookFieldsFromCopies(b.copies || []).asin;
@@ -1013,7 +1045,43 @@ const bookAsins = b => dupMemoized('asin', b, () => new Set([...(b.copies || [])
 // The arranged reading orders a book can hold a place in, one field each so
 // two devices arranging different orders never overwrite each other (per-field
 // sync stamps). Publication order is worked out, never stored.
-const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder'];
+// `customOrders` holds a place in each named custom order, { name: place };
+// `customOrder` is the one place a book held before orders had names (the
+// order "Custom"), read until the arranger next writes the book.
+// `orderGaps` holds the rows for books not in the library (a missing book
+// kept in its place), by order: { 'chrono' | 'custom:<name>': [{ place, title, wish? }] },
+// wish the id of the wishlist item it stands for.
+const READING_ORDER_FIELDS = ['chronoOrder', 'customOrder', 'customOrders', 'orderGaps'];
+
+// { name: place } with tidy names and positive places, keys sorted (sync
+// compares a field as JSON) -> null when none.
+function normalizeCustomOrders(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [k, p] of Object.entries(v)) {
+    const name = seriesText(k).slice(0, 60), n = Number(p);
+    if (name && p != null && p !== '' && Number.isFinite(n) && n > 0) out[name] = n;
+  }
+  const keys = Object.keys(out).sort();
+  return keys.length ? Object.fromEntries(keys.map(k => [k, out[k]])) : null;
+}
+
+// { order: [{ place, title }] } with known order keys, positive places, tidy
+// titles, each list by place and keys sorted -> null when none.
+function normalizeOrderGaps(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [k, list] of Object.entries(v)) {
+    const key = k === 'chrono' ? k : k.startsWith('custom:') && seriesText(k.slice(7)) ? 'custom:' + seriesText(k.slice(7)).slice(0, 60) : '';
+    if (!key || !Array.isArray(list)) continue;
+    const rows = list.filter(g => g && Number.isFinite(Number(g.place)) && Number(g.place) > 0)
+      .map(g => ({ place: Number(g.place), title: String(g.title ?? '').trim().slice(0, 200),
+        ...(Number.isFinite(Number(g.wish)) && Number(g.wish) > 0 ? { wish: Number(g.wish) } : {}) }));
+    if (rows.length) out[key] = [...(out[key] || []), ...rows].sort((a, b) => a.place - b.place);
+  }
+  const keys = Object.keys(out).sort();
+  return keys.length ? Object.fromEntries(keys.map(k => [k, out[k]])) : null;
+}
 
 function normalizeBook(b) {
   const author = Array.isArray(b.author)
@@ -1082,10 +1150,14 @@ function normalizeBook(b) {
   if (ignoredGaps.length) book.ignoredGaps = ignoredGaps; else delete book.ignoredGaps;
   // A book's place in its series' arranged reading orders (js/app/reading-orders.js):
   // only while it is in a series, only a positive number.
-  for (const k of READING_ORDER_FIELDS) {
+  for (const k of ['chronoOrder', 'customOrder']) {
     const n = Number(b[k]);
     if (series && b[k] != null && b[k] !== '' && Number.isFinite(n) && n > 0) book[k] = n; else delete book[k];
   }
+  const named = series ? normalizeCustomOrders(b.customOrders) : null;
+  if (named) book.customOrders = named; else delete book.customOrders;
+  const gaps = series ? normalizeOrderGaps(b.orderGaps) : null;
+  if (gaps) book.orderGaps = gaps; else delete book.orderGaps;
   return book;
 }
 

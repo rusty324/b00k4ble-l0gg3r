@@ -44,7 +44,7 @@ function detailBook(b) {
       fact('Series', seriesFact('books', b)),
       fact('First published', esc(b.year || '')),
       fact((b.stories || []).length === 1 ? 'Story' : 'Stories', storiesHtml(b)),
-      fact('Also in', anthologiesOfBook(b)),
+      fact('Series stories in anthologies', anthologiesOfBook(b)),
       fact('Series gaps', (() => {
         const s = seriesGaps().find(x => x.books.includes(b));
         return s ? `Missing ${esc(compressRanges(s.missing, '#'))}` : '';

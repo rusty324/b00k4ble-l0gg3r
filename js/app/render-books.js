@@ -144,6 +144,7 @@ function render() {
         case 'title-desc': return titleSortKey(b.title).localeCompare(titleSortKey(a.title));
         case 'author-asc': return authorSortKey(a.author).localeCompare(authorSortKey(b.author));
         case 'rating-desc': return (b.rating || 0) - (a.rating || 0);
+        case 'copies-desc': return byCopies(a, b);
         // Most recent month first; books with no finished month after them,
         // newest added first among those.
         case 'finished-desc':

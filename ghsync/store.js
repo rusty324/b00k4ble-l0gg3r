@@ -343,18 +343,56 @@ export function createStore(opts) {
     await save(collection, get(collection).filter((r) => r.id !== id));
   }
 
-  async function push(path, collection) {
+  // One push per file at a time. Saves come faster than GitHub answers (Save
+  // & next through a series, on a phone network), and each save used to start
+  // a push of its own beside the last. The first to finish then forgot every
+  // edited id (clearDirty), also those of saves it never sent, so a later
+  // merge took the repo's old copy of those records over this device's edits
+  // — in the repo and in the app. Now a push asked for while one is on the
+  // network is folded into it: that one runs once more when it ends, reading
+  // the repo afresh, and only a run that nothing was saved during forgets the
+  // edited ids. A burst of saves costs a commit or two instead of one each.
+  const pushing = new Map();   // path -> { promise, again }
+  let pushAsks = 0;            // every push() call; a run compares it before and after
+
+  function push(path, collection) {
+    pushAsks++;
+    const run = pushing.get(path);
+    if (run) { run.again = true; return run.promise; }
+    const entry = { again: false };
+    entry.promise = (async () => {
+      try {
+        let ok;
+        do {
+          entry.again = false;
+          ok = await pushOnce(path, collection);
+        } while (ok && entry.again);
+      } finally {
+        pushing.delete(path);
+      }
+    })();
+    pushing.set(path, entry);
+    return entry.promise;
+  }
+
+  // -> true when the file ended up in step with the repo (written, or already
+  // the same); false when it is left queued (offline, held, an error).
+  async function pushOnce(path, collection) {
     if (!canSync() || !navigator.onLine) {
       setStatus(canSync() ? 'pending' : 'local');
-      return;
+      return false;
     }
-    if (held.has(path)) { setStatus('pending', held.get(path).error); return; }
+    if (held.has(path)) { setStatus('pending', held.get(path).error); return false; }
     setStatus('pending');
+    // Saved again while this run was on the network: what it sent may not hold
+    // that save, so the file stays dirty, with every edited id, for the next run.
+    const asked = pushAsks;
+    const done = () => { if (pushAsks === asked) cache.clearDirty(path); };
     try {
       // Never written to this repo from here (no sha): look before writing.
       if (holdFirstMerge && collection && cache.getSha(path) == null) {
         const first = await holdIfDifferent(path, collection);
-        if (first === 'held') return;
+        if (first === 'held') return false;
         // Otherwise the merge below reads it again, and learns the sha.
       }
       // Read before every write. The sha only proves this device's idea of the
@@ -382,9 +420,9 @@ export function createStore(opts) {
         const m = await mergeRemote(path, collection);
         before = m.remote ?? [];
         if (m.inSync) {
-          cache.clearDirty(path);
+          done();
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
-          return;
+          return true;
         }
         records = toSend(m.merged);
       }
@@ -393,10 +431,10 @@ export function createStore(opts) {
         try {
           const sha = await client.putFile(path, content, cache.getSha(path), `Update ${path}`);
           cache.setSha(path, sha);
-          cache.clearDirty(path);
+          done();
           logPush(path, collection, before, records ?? cache.getData(path));
           setStatus(cache.getQueue().length ? 'pending' : 'ok');
-          return;
+          return true;
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e;
           const m = await mergeRemote(path, collection);
@@ -415,6 +453,7 @@ export function createStore(opts) {
       // the same unretryable failure refresh() reports, so the same status.
       if (e instanceof AuthError || e instanceof NotFoundError || e instanceof SyntaxError || e?.name === 'ShapeError') setStatus('error', e);
       else setStatus('pending', e); // network or transient: stays queued
+      return false;
     }
   }
 
@@ -746,8 +785,11 @@ export function createStore(opts) {
         if (known && shas?.get(path) === known) continue;
         try {
           const { content, sha } = await client.getFile(path);
+          if (cache.isDirty(path)) continue; // saved while the read was out: same rule
           if (sha !== cache.getSha(path)) {
             const res = await deserializeFile(path, parseRepoFile(path, content));
+            // Decrypting awaits too.
+            if (cache.isDirty(path)) continue;
             if (res.locked) {
               // Keep the old cache and old sha so we retry once unlocked.
               emit({ type: 'sync-status', status, error: lastError });
@@ -820,6 +862,7 @@ export function createStore(opts) {
       if (cache.isDirty(entry.path) || entry.sha === cache.getSha(entry.path)) continue;
       const { content, sha } = await client.getFile(entry.path);
       const res = await deserializeFile(entry.path, parseRepoFile(entry.path, content));
+      if (cache.isDirty(entry.path)) continue; // written here while the read was out
       if (res.locked) {
         emit({ type: 'sync-status', status, error: lastError });
         continue;

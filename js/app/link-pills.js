@@ -1,10 +1,11 @@
-// link-pills.js — "Where I own this" as pills, like the genre pills. A form
-// with a `<prefix>-links-pills` box (the book form's, prefix 'f') shows each
+// link-pills.js — links as pills, like the genre pills. A form with a
+// `<prefix>-links-pills` box (the book form's "Where I own this", prefix 'f';
+// the wishlist form's "Links", prefix 'wl') shows each
 // link as a pill labelled by its service ("Audible", "Kindle"); the box
 // above takes a link — typed, pasted, or from the Paste link button — and
 // turns it into a pill the moment it is entered, emptying itself. Tap a pill
 // once and it shows ×; tap it again and the link is removed (from the book,
-// when it is saved). The other forms still use the one-per-line text box
+// when it is saved). The movie and game forms still use the one-per-line text box
 // (core.js readLinksField, setLinksField, previewLinks, pasteLink dispatch
 // here for a form that has pills).
 
