@@ -22,6 +22,46 @@ and can sync between devices through a private GitHub repository.
   the API, which also finds ebooks kept in Audiobookshelf).
   `scan_jellyfin.py` does the same for films and TV from a Movies & TV export.
   Run either with `--help` for the details.
+- **Checking against the server:** `scan_media.py` walks a media server's
+  `audiobooks`, `ebooks`, `movies` and `shows` folders (read-only), compares
+  them with your Books and Movies & TV exports, and writes the titles the app
+  lacks as two import files, plus a report of copies and seasons to add by
+  hand, titles not found on the server and duplicates on disk. See
+  [Running the media scan on a server](#running-the-media-scan-on-a-server).
+
+## Running the media scan on a server
+
+Needs only `python3` (Ubuntu has it), and git to clone:
+
+```
+git clone https://github.com/rusty324/b00k4ble-l0gg3r.git
+cd b00k4ble-l0gg3r
+# Export Books and Movies & TV from the app (⋯ → Export) and copy them here.
+python3 scan_media.py --books my-library.json --media my-media-library.json --out ~/library-scan
+```
+
+`--root` sets the media folder (default `/mnt/media`); `--ebooks`,
+`--audiobooks`, `--movies`, `--shows` override one folder or skip it
+(`none`). Then import `new-books.json` on the Books tab and `new-media.json`
+on the Movies & TV tab, and work through `report.txt`. With a clone of the
+private data repo on the server, `git pull` it and pass
+`--data <clone>/<library folder>` instead of the two exports.
+
+Nightly, from cron: `scripts/nightly-scan.sh <data repo clone>` pulls the
+clone, scans, and commits the results to `<library folder>/scan/` on the data
+repo's `main` (the app's own files are never touched). It commits only when
+the results changed, and if the app pushed meanwhile it replays its commit on
+top. The clone's deploy key needs write access for the push. `git pull`
+updates the script.
+
+In the app, **⋯ → Server scan** shows the latest results from that folder:
+new books, films and shows to import with one tap, the scan's "maybe the same
+book" guesses, and the ebooks, audiobooks, films and shows it did not find on
+the server. Where the matching got it wrong, say so there ("Already in
+library…", "Not the same", "On the server as…"): the answer goes to
+`scan/matches.json`, which the next scan reads, and the title stays hidden on
+that device until then. You can also edit `matches.json` on GitHub; the app
+merges with what is there, and the script only reads it.
 
 ## Where the data lives
 

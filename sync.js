@@ -699,6 +699,31 @@ window.handleSyncBackdrop = (e) => {
 // on — `ghStore.syncStatus()`, `ghStore.files`, `ghStore.cache.getQueue()`.
 window.ghStore = store;
 
+// ─── the server's scan (scan/ beside the library) ─────────────────────
+// scripts/nightly-scan.sh on the media server writes <folder>/scan/*.json;
+// js/app/server-scan.js reads them here. The one file the app writes there
+// is scan/matches.json (your answers about titles the scan was unsure of),
+// which the script only reads. Plain JSON, never encrypted: the scanner
+// writes it in the clear and reads it the same way.
+const scanPath = name => (currentFolder ? `${currentFolder}/` : '') + `scan/${name}`;
+window.ghScanFiles = {
+  canSync: () => store.canSync(),
+  path: scanPath,
+  // -> { text, sha }, or null when the file isn't there.
+  async get(name) {
+    try {
+      const { content, sha } = await store.client.getFile(scanPath(name));
+      return { text: content, sha };
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') return null;
+      throw err;
+    }
+  },
+  // sha: null to create. -> the new sha. Throws a ConflictError (name) when
+  // the file changed since it was read.
+  put: (name, text, sha, message) => store.client.putFile(scanPath(name), text, sha, message),
+};
+
 // ─── uploaded cover images ────────────────────────────────────────────
 // js/app/cover-files.js keeps uploaded covers in IndexedDB and asks this
 // bridge to move them to and from the data repo. They are files of their own

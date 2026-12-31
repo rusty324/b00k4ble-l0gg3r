@@ -654,6 +654,20 @@ img.vol-row-tile { object-fit: cover; }
 .gh-restore-progress p { margin: 4px 0; }
 .gh-restore-failed p { color: var(--coral-600); }
 .order-actions { flex-wrap: wrap; }
+
+/* Server scan (js/app/server-scan.js) */
+.ss-list ul { max-height: 22rem; overflow-y: auto; padding-left: 0.2rem; list-style: none; margin: 0.3rem 0; }
+.ss-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--border, rgba(127,127,127,.2)); }
+.ss-list li:last-child { border-bottom: 0; }
+.ss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; }
+.ss-name { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+.ss-row .btn { white-space: nowrap; }
+.ss-pick { margin-top: 0.35rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.ss-pick input { min-height: 0; padding: 0.3rem 0.5rem; font-size: 14px; }
+.ss-pick .ss-hits { display: flex; flex-direction: column; gap: 0.2rem; }
+.ss-pick .ss-hits button { text-align: left; }
+.ss-note { font-size: 13px; }
+
 /* The arranger's buttons stay in view however long the list: stuck to the
    bottom of the scrolling .modal (its padding is 1.75rem). */
 #orderBody .order-actions { position: sticky; bottom: -1.75rem; z-index: 3; margin: 1rem -1.75rem -1.75rem; padding: 0.75rem 1.75rem;
