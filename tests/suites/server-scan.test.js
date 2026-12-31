@@ -1,0 +1,171 @@
+// The Server scan view (js/app/server-scan.js): it reads the media server's
+// scan results from <folder>/scan/ in the data repo, imports new titles the
+// way an import file does, and writes your answers about titles the scan
+// matched wrongly to scan/matches.json, merging with what is already there.
+const { launch, BASE, reporter } = require('../lib');
+const { check, finish, crash } = reporter();
+const J = JSON.stringify;
+const b64 = s => Buffer.from(s).toString('base64');
+const unb64 = s => Buffer.from(s, 'base64').toString('utf8');
+
+const DUNE = { id: 1700000000001, title: 'Dune', author: 'Frank Herbert', status: 'read', copies: [{ id: 'c1', format: 'ebook' }] };
+const DESERT = { id: 1700000000002, title: 'Desert Solitaire: A Season in the Wilderness', author: 'Edward Abbey', status: 'read', copies: [{ id: 'c2', format: 'audio' }] };
+const GONE = { id: 1700000000003, title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin', status: 'read', copies: [{ id: 'c3', format: 'audio' }] };
+const HEAT = { id: 1700000000101, title: 'HEAT', type: 'movie', year: '1995', status: 'watched', rating: 0, copies: [{ format: 'bluray' }] };
+const ALIEN = { id: 1700000000102, title: 'Alien', type: 'movie', year: '1979', status: 'watched', rating: 0, copies: [{ format: 'digital' }] };
+const rec = (id, title, author, format) => ({ id, title, author, status: 'want', rating: 0, copies: [{ format }] });
+const REPORT = {
+  scannedAt: '2026-12-31T03:30:00Z',
+  newBooks: [rec(9001, 'Project Hail Mary', 'Andy Weir', 'audio'), rec(9002, 'Klara and the Sun', 'Kazuo Ishiguro', 'ebook'),
+             rec(9003, 'Desert Solitaire', 'Edward Abbey', 'audio'), rec(9004, 'Left Hand of Darkness (Unabridged)', 'Ursula Le Guin', 'audio')],
+  maybeAlreadyInApp: [
+    { record: rec(9005, 'Dune: Deluxe Edition', 'Frank Herbert', 'audio'), inApp: { id: DUNE.id, title: 'Dune', author: 'Frank Herbert' } },
+    { record: rec(9006, 'Dune Messiah', 'Frank Herbert', 'ebook'), inApp: { id: DUNE.id, title: 'Dune', author: 'Frank Herbert' } },
+    { record: rec(9007, 'Children of Dune', 'Frank Herbert', 'ebook'), inApp: { id: DUNE.id, title: 'Dune', author: 'Frank Herbert' } },
+  ],
+  newMedia: [{ id: 9101, title: 'Heat', type: 'movie', year: '1996', status: 'want', rating: 0, copies: [{ format: 'digital' }] },
+             { id: 9102, title: 'Arrival', type: 'movie', year: '2016', status: 'want', rating: 0, copies: [{ format: 'digital' }] }],
+  booksNotOnServer: [{ id: GONE.id, title: GONE.title, author: GONE.author, recordedAs: ['audio'] }],
+  mediaNotOnServer: [{ id: ALIEN.id, title: 'Alien', type: 'movie', year: '1979' }],
+  bookCopiesToAdd: [{ id: DUNE.id, title: 'Dune', author: 'Frank Herbert', add: ['audio'], files: [] }],
+  identifiersToAdd: [], seasonsToAdd: [], needsALook: [],
+};
+
+(async () => {
+  const browser = await launch();
+  const ctx = await browser.newContext();
+  await ctx.route('**/fonts.g**', r => r.abort()); await ctx.route('**/data/*.json', r => r.abort());
+  const remote = {}; const puts = []; let n = 0; let conflictOnce = null; let failWrites = false;
+  await ctx.route('https://api.github.com/**', async r => {
+    const req = r.request();
+    const m = new URL(req.url()).pathname.match(/^\/repos\/[^/]+\/[^/]+(?:\/contents\/(.+))?$/);
+    if (m && !m[1]) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"private":true}' });
+    const path = m ? decodeURIComponent(m[1]) : '';
+    if (req.method() === 'GET') {
+      const f = remote[path];
+      return f ? r.fulfill({ status: 200, contentType: 'application/json', body: J({ sha: f.sha, content: b64(f.text) }) })
+               : r.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not Found"}' });
+    }
+    if (failWrites) return r.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Service Unavailable"}' });
+    const body = JSON.parse(req.postData());
+    // Someone else writes the file between this device's read and its write.
+    if (conflictOnce && path === conflictOnce.path) { const c = conflictOnce; conflictOnce = null; remote[path] = { sha: 'theirs', text: c.text }; }
+    if ((remote[path] && body.sha !== remote[path].sha) || (!remote[path] && body.sha)) return r.fulfill({ status: 409, contentType: 'application/json', body: '{"message":"does not match"}' });
+    const sha = 's' + (++n); remote[path] = { sha, text: unb64(body.content) }; puts.push(path);
+    return r.fulfill({ status: 201, contentType: 'application/json', body: J({ content: { sha } }) });
+  });
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(([bks, med]) => {
+    if (sessionStorage.getItem('s')) return; sessionStorage.setItem('s', '1');
+    localStorage.setItem('myLibrary', JSON.stringify(bks));
+    localStorage.setItem('mediaLibrary', JSON.stringify(med));
+    for (const k of ['bookWishlist', 'videoGames']) localStorage.setItem(k, '[]');
+  }, [[DUNE, DESERT, GONE], [HEAT, ALIEN]]);
+  const open = async () => { await page.evaluate(() => openServerScan()); await page.waitForTimeout(400); };
+  const text = sel => page.locator(sel).innerText().catch(() => '');
+  const rows = () => page.$$eval('#serverScanBody li[data-key]', ls => ls.map(l => l.dataset.key));
+  const row = key => page.locator(`#serverScanBody li[data-key="${key}"]`);
+  const matches = () => remote['data/scan/matches.json'] ? JSON.parse(remote['data/scan/matches.json'].text) : null;
+  const pick = async (key, button, q, hit) => {
+    await row(key).getByRole('button', { name: button }).click();
+    await page.fill('#serverScanSearch', q);
+    await page.locator('#serverScanHits button', { hasText: hit }).first().click();
+    await page.waitForTimeout(400);
+  };
+
+  // ── 1. Without sync, it says so ─────────────────────────────────────
+  await page.goto(BASE + '/index.html'); await page.waitForTimeout(600);
+  check('the ⋯ menu has a Server scan entry', await page.locator('#settingsServerScanBtn').count() === 1);
+  await open();
+  check('without sync set up, it says the results need sync', /needs sync set up/.test(await text('#serverScanError')), await text('#serverScanBody'));
+
+  // ── 2. Sync, but no scan yet ────────────────────────────────────────
+  await page.evaluate(() => {
+    localStorage.setItem('booklogger.datarepo', JSON.stringify({ owner: 'me', repo: 'data', branch: 'main' }));
+    localStorage.setItem('booklogger.pat', 'ghp_test');
+  });
+  await page.reload(); await page.waitForTimeout(900);
+  await open();
+  check('with no report yet, it names the file the server writes', /No scan results yet[\s\S]*data\/scan\/report\.json/.test(await text('#serverScanError')), await text('#serverScanBody'));
+
+  // ── 3. The report's lists ───────────────────────────────────────────
+  remote['data/scan/report.json'] = { sha: 'r1', text: J(REPORT, null, 2) };
+  await open();
+  const k0 = await rows();
+  check('every new, maybe and missing title is a row', k0.length === 4 + 3 + 2 + 1 + 1, J(k0));
+  check('the scan time and the fixes list are shown', /Scanned/.test(await text('#serverScanBody')) && /Copies to add to books you have \(1\)/.test(await text('#serverScanBody')));
+
+  // ── 4. Import one new book ──────────────────────────────────────────
+  await row('new:project hail mary').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.waitForTimeout(900);
+  const lib = await page.evaluate(() => books.map(b => b.title));
+  check('Import adds the book to the library', lib.includes('Project Hail Mary') && lib.length === 4, J(lib));
+  check('…and it syncs like any other edit', /Project Hail Mary/.test(remote['data/books.json']?.text || ''));
+  check('…and its row is gone', !(await rows()).includes('new:project hail mary'));
+  check('Import touches nothing in scan/', !puts.some(p => p.startsWith('data/scan/')), J(puts));
+
+  // ── 5. "Already in library…" on a new book ──────────────────────────
+  await pick('new:desert solitaire', 'Already in library…', 'abbey', 'Desert Solitaire: A Season');
+  let M = matches();
+  check('picking the library book writes "same" to scan/matches.json with its id',
+    M && M.same['Desert Solitaire'] === DESERT.id && Array.isArray(M.different) && M.sameMedia && typeof M.sameMedia === 'object', J(M));
+  check('…the row is hidden, and nothing was imported', !(await rows()).includes('new:desert solitaire') && (await page.evaluate(() => books.length)) === 4);
+
+  // ── 6. Maybe rows: same, different, different + import ──────────────
+  await row('maybe:dune: deluxe edition').getByRole('button', { name: 'Same book' }).click(); await page.waitForTimeout(400);
+  await row('maybe:dune messiah').getByRole('button', { name: 'Not the same', exact: true }).click(); await page.waitForTimeout(400);
+  // Someone edits matches.json on GitHub between this device's read and write.
+  const before = matches();
+  conflictOnce = { path: 'data/scan/matches.json', text: J({ ...before, different: [...before.different, 'Typed On GitHub'] }) };
+  await row('maybe:children of dune').getByRole('button', { name: 'Not the same, import' }).click(); await page.waitForTimeout(900);
+  M = matches();
+  check('"Same book" records the app id the scan guessed', M.same['Dune: Deluxe Edition'] === DUNE.id, J(M));
+  check('"Not the same" records the title as different', M.different.includes('Dune Messiah'));
+  check('an answer written while the file changed elsewhere is merged, not lost either way',
+    M.different.includes('Children of Dune') && M.different.includes('Typed On GitHub') && M.same['Desert Solitaire'] === DESERT.id, J(M));
+  check('"Not the same, import" also imports it', (await page.evaluate(() => books.map(b => b.title))).includes('Children of Dune'));
+  check('all three maybe rows are gone', !(await rows()).some(k => k.startsWith('maybe:')), J(await rows()));
+
+  // ── 7. A missing book is on the server under another name ───────────
+  await pick(`missingBook:the left hand of darkness#${GONE.id}`, 'On the server as…', 'left hand', 'Left Hand of Darkness (Unabridged)');
+  M = matches();
+  check('"On the server as…" maps the scanned title to the missing book', M.same['Left Hand of Darkness (Unabridged)'] === GONE.id, J(M));
+  check('…and hides both the missing row and the scanned one', !(await rows()).some(k => /left hand/.test(k)), J(await rows()));
+
+  // ── 8. Films ────────────────────────────────────────────────────────
+  await pick('newMedia:heat', 'Already in library…', 'heat', 'HEAT');
+  await pick(`missingMedia:alien#${ALIEN.id}`, 'On the server as…', 'arr', 'Arrival');   // a wrong pick, but it is the user's to make
+  M = matches();
+  check('film answers go to "sameMedia", not the book answers', M.sameMedia.Heat === HEAT.id && M.sameMedia.Arrival === ALIEN.id && !('Heat' in M.same), J(M));
+
+  // ── 9. Hidden until the next scan ───────────────────────────────────
+  await page.evaluate(() => closeServerScan()); await open();
+  const left = await rows();
+  check('reopened, only the unanswered rows are left', J(left) === J(['new:klara and the sun']), J(left));
+  await row('new:klara and the sun').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
+  check('with everything sorted, it says so', /Nothing to sort out/.test(await text('#serverScanClear')));
+  remote['data/scan/report.json'] = { sha: 'r2', text: J({ ...REPORT, scannedAt: '2027-01-01T03:30:00Z' }) };
+  await page.evaluate(() => closeServerScan()); await open();
+  check('a new scan shows its own lists again', (await rows()).length === k0.length);
+
+  // ── 10. A failed write says so and hides nothing ────────────────────
+  failWrites = true;
+  await pick('new:klara and the sun', 'Already in library…', 'dune', 'Dune');
+  check('when GitHub refuses the write, the answer is reported as not saved', /Not saved/.test(await text('#serverScanNote')), await text('#serverScanNote'));
+  check('…and the row stays', (await rows()).includes('new:klara and the sun'));
+  failWrites = false;
+
+  // ── 11. A bad matches.json is not overwritten ───────────────────────
+  remote['data/scan/matches.json'] = { sha: 'bad', text: '["not", "an object"]' };
+  await row('new:klara and the sun').getByRole('button', { name: 'Already in library…' }).click();
+  await page.fill('#serverScanSearch', 'dune');
+  await page.locator('#serverScanHits button', { hasText: 'Dune' }).first().click(); await page.waitForTimeout(400);
+  check('a matches.json that is not an object is left alone, and the reason shown',
+    remote['data/scan/matches.json'].text === '["not", "an object"]' && /not a JSON object/.test(await text('#serverScanNote')), await text('#serverScanNote'));
+
+  await page.keyboard.press('Escape');
+  check('Escape closes it', !(await page.evaluate(() => document.getElementById('serverScanModal').classList.contains('open'))));
+  check('no page errors', errors.length === 0, J(errors));
+  await browser.close();
+  finish();
+})().catch(crash);

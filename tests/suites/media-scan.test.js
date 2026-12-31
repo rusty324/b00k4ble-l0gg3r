@@ -54,6 +54,9 @@ const J = JSON.stringify;
     !A2.new.includes('Star Wars From a Certain Point of View'), J(A2));
   check('…an answer naming a book the app lacks is flagged, and the book stays new; the file is left in place',
     A2.review.some(w => /Nonexistent Book/.test(w)) && A2.new.includes('Dune Messiah') && A2.matches_kept === true, J(A2.review));
+  check('…and a film answered in "sameMedia" is matched to the app record it names: no longer new, no longer missing',
+    !A2.new_media.includes(A2.media_answered) && A2.media_missing_before.includes(A2.media_answered_id) &&
+    !A2.media_missing_ids.includes(A2.media_answered_id), J(A2));
   check('"Dune Messiah" is not "Dune": a new book', !!NB['Dune Messiah'] && !('Dune Messiah' in MB));
   check('Vol. 1 and Vol. 2 stay two books', NB['One-Punch Man, Vol. 1'].series === 'One-Punch Man #1' && NB['One-Punch Man, Vol. 2'].series === 'One-Punch Man #2');
   check('an audiobook in CD1 / CD2 folders with an epub beside it is one book, both copies',

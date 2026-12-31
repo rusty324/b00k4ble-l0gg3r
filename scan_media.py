@@ -43,7 +43,8 @@ are read on every scan, so a book you have settled is not asked about again:
 
 "same" maps a title as the scan shows it to the app book it is (its id, or
 its title); "different" marks a title as not the book it resembles, so it
-counts as new.
+counts as new; "sameMedia" does what "same" does for films and shows. The
+app's Server scan view (⋯ → Server scan) writes these answers for you.
     new-media.json   Films and shows on the server that the app does not have.
                      Import each in the app on its tab (⋯ → Import). Import
                      only ever adds: it never changes a record you have.
@@ -766,21 +767,24 @@ def merge_scanned_books(found):
 
 def load_matches(path, problems):
     """
-    Your answers about books the scan could not be sure of, as
-    {"same": {"<title as the scan shows it>": <app id or app title>},
-     "different": ["<title as the scan shows it>"]}.
+    Your answers about titles the scan could not be sure of, as
+    {"same": {"<book title as the scan shows it>": <app id or app title>},
+     "different": ["<book title as the scan shows it>"],
+     "sameMedia": {"<film or show title as the scan shows it>": <app id or app title>}}.
+    -> (same, different, sameMedia), keyed by title_key.
     """
     if not path or not Path(path).exists():
-        return {}, set()
+        return {}, set(), {}
     try:
         with open(path, encoding='utf-8') as f:
             doc = json.load(f)
         same = {title_key(k): v for k, v in (doc.get('same') or {}).items()}
         different = {title_key(t) for t in doc.get('different') or []}
-        return same, different
+        same_media = {title_key(k): v for k, v in (doc.get('sameMedia') or {}).items()}
+        return same, different, same_media
     except (OSError, ValueError, AttributeError) as e:
         problems.append(f'Could not read {path}: {e}')
-        return {}, set()
+        return {}, set(), {}
 
 
 def compare_books(scanned, app_books, new_id, same=None, different=frozenset()):
@@ -847,13 +851,18 @@ def compare_books(scanned, app_books, new_id, same=None, different=frozenset()):
     return new, add_copies, not_found, review, add_ids_rows, maybe
 
 
-def compare_media(scanned, app_media, new_id, copy_format):
+def compare_media(scanned, app_media, new_id, copy_format, same=None):
     idx = MediaIndex()
+    by_id, by_title = {}, {}
     for m in app_media:
         idx.add(m, m.get('type') or 'movie', m.get('title', ''), m.get('year', ''), m.get('tmdbId'))
+        by_id[str(m.get('id'))] = m
+        by_title.setdefault(title_key(m.get('title', '')), m)
     new, add_seasons, matched = [], [], set()
     for s in scanned:
-        hit = idx.find(s['type'], s['title'], s['year'], s['tmdbId'])
+        told = (same or {}).get(title_key(s['title']))
+        hit = (by_id.get(str(told)) or by_title.get(title_key(str(told)))) if told is not None else None
+        hit = hit or idx.find(s['type'], s['title'], s['year'], s['tmdbId'])
         if hit is None:
             copy = {'format': copy_format}
             if s['type'] == 'tv' and s['seasons']:
@@ -972,10 +981,12 @@ def main():
 
     books_on = bool({'ebooks', 'audiobooks'} & set(folders))
     video_on = bool({'movies', 'shows'} & set(folders))
+    same, different, same_media = load_matches(args.matches, problems)
     new_books, add_copies, books_missing, review, add_ids_rows, maybe_books = \
-        compare_books(scanned_books, app_books, new_id, *load_matches(args.matches, problems)) \
+        compare_books(scanned_books, app_books, new_id, same, different) \
         if books_on else ([], [], [], [], [], [])
-    new_media, add_seasons, media_missing = compare_media(videos, app_media, new_id, args.media_copy_format) if video_on else ([], [], [])
+    new_media, add_seasons, media_missing = \
+        compare_media(videos, app_media, new_id, args.media_copy_format, same_media) if video_on else ([], [], [])
     # A film or show folder missing from only one side when the other folder was skipped is not news.
     media_missing = [m for m in media_missing if ('movies' if m['type'] == 'movie' else 'shows') in folders]
 

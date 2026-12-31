@@ -173,14 +173,22 @@ out['report_txt'] = (tmp / 'out' / 'report.txt').read_text() if (tmp / 'out' / '
 # Your answers in matches.json (beside the results) are remembered
 (tmp / 'out' / 'matches.json').write_text(json.dumps({
     'same': {'Star Wars From a Certain Point of View': 114, 'Dune Messiah': 'Nonexistent Book'},
-    'different': ['The Annotated Sword of Shannara: 35th Anniversary Edition']}))
+    'different': ['The Annotated Sword of Shannara: 35th Anniversary Edition'],
+    # A film the scan found under another name than the app's: the app's
+    # Server scan view writes this when you pick "Already in library".
+    'sameMedia': {out['new-media.json']['items'][0]['title']: media[-1]['id']}}))
 p = run('--books', str(tmp / 'books.json'), '--media', str(tmp / 'media.json'), '--out', str(tmp / 'out'))
 rep2 = json.loads((tmp / 'out' / 'report.json').read_text())
 out['answered'] = {'status': p.returncode,
                    'new': [b['title'] for b in rep2['newBooks']],
                    'maybe': [m['record']['title'] for m in rep2['maybeAlreadyInApp']],
                    'review': [x['why'] for x in rep2['needsALook']],
-                   'matches_kept': (tmp / 'out' / 'matches.json').exists()}
+                   'matches_kept': (tmp / 'out' / 'matches.json').exists(),
+                   'media_answered': out['new-media.json']['items'][0]['title'],
+                   'media_answered_id': media[-1]['id'],
+                   'new_media': [m['title'] for m in rep2['newMedia']],
+                   'media_missing_ids': [m['id'] for m in rep2['mediaNotOnServer']],
+                   'media_missing_before': [m['id'] for m in out['report.json']['mediaNotOnServer']]}
 
 # Refuses to write inside a media folder
 p = run('--out', str(root / 'ebooks' / 'scan'))

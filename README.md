@@ -48,13 +48,19 @@ private data repo on the server, `git pull` it and pass
 
 Nightly, from cron: `scripts/nightly-scan.sh <data repo clone>` pulls the
 clone, scans, and commits the results to `<library folder>/scan/` on the data
-repo's `main`, a folder only the script writes (the app's own files are never
-touched). It commits only when the results changed, and if the app pushed
-meanwhile it replays its commit on top. `matches.json` in that folder holds
-your answers about close matches; edit it on GitHub. The clone's deploy key
-needs write access for the push. Import only adds;
-export again before the next scan, so that what you imported is matched and
-not offered twice. `git pull` updates the script.
+repo's `main` (the app's own files are never touched). It commits only when
+the results changed, and if the app pushed meanwhile it replays its commit on
+top. The clone's deploy key needs write access for the push. `git pull`
+updates the script.
+
+In the app, **⋯ → Server scan** shows the latest results from that folder:
+new books, films and shows to import with one tap, the scan's "maybe the same
+book" guesses, and the ebooks, audiobooks, films and shows it did not find on
+the server. Where the matching got it wrong, say so there ("Already in
+library…", "Not the same", "On the server as…"): the answer goes to
+`scan/matches.json`, which the next scan reads, and the title stays hidden on
+that device until then. You can also edit `matches.json` on GitHub; the app
+merges with what is there, and the script only reads it.
 
 ## Where the data lives
 
