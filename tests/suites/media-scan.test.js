@@ -24,8 +24,16 @@ const J = JSON.stringify;
   const NM = Object.fromEntries(r['new-media.json'].items.map(m => [m.title, m]));
   const R = r['report.json'];
   check('new books are only those the app lacks',
-    J(Object.keys(NB).sort()) === J(['Artemis', 'Dune Messiah', 'Ex-Heroes', 'One-Punch Man, Vol. 1', 'One-Punch Man, Vol. 2', 'Project Hail Mary', 'The Martian', 'The Way of Kings']),
+    J(Object.keys(NB).sort()) === J(['Artemis', 'Dune Messiah', 'Ex-Heroes', 'One-Punch Man, Vol. 1', 'One-Punch Man, Vol. 2', 'Project Hail Mary', 'The Martian', 'The Way of Kings', 'Turn Right at Machu Picchu']),
     J(Object.keys(NB)));
+  check('an OpenAudible file straight in an author folder is cleaned like a folder name, keeping its ASIN, and is not renamed to the author',
+    NB['Turn Right at Machu Picchu'] && NB['Turn Right at Machu Picchu'].author === 'Mark Adams' &&
+    NB['Turn Right at Machu Picchu'].copies[0].asin === 'B004XYZ123' && !NB['Mark Adams'], J(NB['Turn Right at Machu Picchu']));
+  check("a book whose title is only its author's name is not offered as new, and is flagged",
+    !NB['Thomas Cleary'] && r['report.json'].needsALook.some(x => x.title === 'Thomas Cleary' && /only the author's name/.test(x.why)), J(r['report.json'].needsALook));
+  check('the report lists every title the scan found, for the app to search',
+    r['report.json'].scannedBooks.length === r['report.json'].counts.booksOnServer && r['report.json'].scannedBooks.some(b => b.title === 'Dune' && b.author === 'Frank Herbert') &&
+    r['report.json'].scannedMedia.length === r['report.json'].counts.filmsAndShowsOnServer, J(r['report.json'].counts));
   check('a Calibre book keeps its series number, year and ISBN, as an ebook copy',
     NB['The Way of Kings'].series === 'The Stormlight Archive #1' && NB['The Way of Kings'].year === '2010' &&
     J(NB['The Way of Kings'].copies) === J([{ format: 'ebook', isbn: '9780765326355', asin: 'B003P2WO5E' }]), J(NB['The Way of Kings']));
@@ -65,7 +73,7 @@ const J = JSON.stringify;
   check('a book in the app matched by its ASIN is not new, though its title is spelt otherwise', !NB['Words of Radiance']);
   check('new records are wanted, unrated, with unique ids above every existing one',
     r['new-books.json'].items.concat(r['new-media.json'].items).every(x => x.status === 'want' && x.id > 203) &&
-    new Set(r['new-books.json'].items.concat(r['new-media.json'].items).map(x => x.id)).size === 11);
+    new Set(r['new-books.json'].items.concat(r['new-media.json'].items).map(x => x.id)).size === 12);
 
   check('new films and shows: a release-name file, a title with a year in it, a show and its seasons',
     J(Object.keys(NM).sort()) === J(['Alien', 'Blade Runner 2049', 'Severance']) && NM.Alien.year === '1979' &&
@@ -89,10 +97,10 @@ const J = JSON.stringify;
     R.duplicatesOnDisk.length === 1 && R.duplicatesOnDisk[0].title === 'Dune' && R.duplicatesOnDisk[0].format === 'ebook' && R.duplicatesOnDisk[0].in.length === 2, J(R.duplicatesOnDisk));
   check('a Calibre entry with no files is reported, not imported', R.problems.some(p => /Empty Entry/.test(p)) && !NB['Empty Entry']);
   check('a guessed author is flagged for a look', R.needsALook.some(x => x.title === 'Ex-Heroes'), J(R.needsALook));
-  check('the readable report says the same', /New books, to import from new-books\.json \(8\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
+  check('the readable report says the same', /New books, to import from new-books\.json \(9\)/.test(r.report_txt) && /The Expanse: seasons 2–3/.test(r.report_txt));
   check('it will not write inside a media folder', r.inside_status !== 0 && r.inside_written === false);
   check('with no exports, every book found is new; skipped folders give no films',
-    r.bare_status === 0 && r.bare_books.length === 18 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
+    r.bare_status === 0 && r.bare_books.length === 19 && r.bare_media.length === 0, J(r.bare_books && r.bare_books.map(b => b.title)));
 
   check('--data reads books.json and media.json from a data repo folder, with the same result',
     r.data_status === 0 && r.data_same === true, `status ${r.data_status}`);
@@ -138,7 +146,7 @@ const J = JSON.stringify;
     books: books.map(b => ({ t: b.title, f: formatsOf(b), s: b.series, isbn: (b.copies || []).map(c => c.isbn).filter(Boolean) })),
     media: mediaLibrary.map(m => ({ t: m.title, type: m.type, f: formatsOf(m), seasons: m.seasons || [] })),
   }));
-  check('the app imports every new book', got.books.length === 8, J(dialogs));
+  check('the app imports every new book', got.books.length === 9, J(dialogs));
   const wok = got.books.find(b => b.t === 'The Way of Kings') || {};
   check('…with its copies, series and ISBN as the scan wrote them',
     J(wok.f) === J(['ebook']) && wok.s === 'The Stormlight Archive #1' && J(wok.isbn) === J(['9780765326355']), J(wok));

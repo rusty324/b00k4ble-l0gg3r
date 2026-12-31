@@ -509,8 +509,11 @@ def scan_audiobooks(audiobooks, root):
             for f in audio + ebook:
                 p = d / f
                 title, author, _ = name_parts(p.stem, rel[0] if rel else '')
+                # The same clean-up a book folder's name gets: an OpenAudible
+                # file is "Title B006NT3LTE LC 64 22050 Stereo.m4b".
+                title, seq, year, narrator, asin = parse_book_folder(title)
                 key = ('file', p.with_suffix(''))
-                b = books.setdefault(key, _audio_book(title, author, '', '', '', '', root, p))
+                b = books.setdefault(key, _audio_book(title, author, '', year, narrator, asin, root, p))
                 b['formats'].add('audio' if p.suffix.lower() in AUDIO_EXTS else 'ebook')
                 b['files'].append(_rel(p, root))
             continue
@@ -569,6 +572,15 @@ def apply_abs_meta(b, meta):
         b['narrator'] = meta['narrator']
 
 
+def is_just_a_name(title, author):
+    """True when a "title" is the author's name (or one of the authors')."""
+    t = title_key(title)
+    if not t:
+        return False
+    names = [author] + re.split(r'\s*(?:,|&|\band\b|;)\s*', author or '')
+    return any(t == title_key(n) for n in names if n and n.strip())
+
+
 def enrich_from_abs(books, metadata_dir):
     """
     Fills ISBN, ASIN and narrator for audiobooks from Audiobookshelf's own
@@ -590,7 +602,9 @@ def enrich_from_abs(books, metadata_dir):
             if meta:
                 # Matched by its ASIN or ISBN: Audiobookshelf's title is the
                 # curated one, the folder's may be cut short.
-                if ids & book_ids(meta) and meta['title']:
+                # Never a title that is only a name: Audiobookshelf calls an
+                # author folder with loose files in it by the folder's name.
+                if ids & book_ids(meta) and meta['title'] and not is_just_a_name(meta['title'], b['author'] or meta['author']):
                     b['title'] = meta['title']
                     b['author'] = b['author'] or meta['author']
                 apply_abs_meta(b, meta)
@@ -816,6 +830,10 @@ def compare_books(scanned, app_books, new_id, same=None, different=frozenset()):
         likely = idx.maybe(s['title'], s['author']) if hit is None and title_key(s['title']) not in different else None
         if likely is not None:
             matched.add(id(likely))
+        if hit is None and is_just_a_name(s['title'], s['author']):
+            review.append({'title': s['title'], 'why': "its title is only the author's name (files loose in an author "
+                           "folder?); left out of the new books, check how its files are named", 'files': s['files']})
+            continue
         if hit is None:
             copies = []
             for fmt in ('ebook', 'audio'):
@@ -1013,6 +1031,11 @@ def main():
         'booksNotOnServer': books_missing if args.books else [],
         'mediaNotOnServer': media_missing if args.media else [],
         'duplicatesOnDisk': dups, 'needsALook': review, 'problems': problems,
+        # Everything the scan found, for the app's "On the server as…" search.
+        'scannedBooks': sorted(({'title': b['title'], 'author': b['author'], 'formats': sorted(b['formats'])}
+                                for b in scanned_books), key=lambda b: (fold(b['title']), fold(b['author']))),
+        'scannedMedia': sorted(({'title': v['title'], 'type': v['type'], 'year': v['year']} for v in videos),
+                               key=lambda v: (fold(v['title']), v['year'])),
     }
 
     out.mkdir(parents=True, exist_ok=True)

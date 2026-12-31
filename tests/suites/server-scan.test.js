@@ -31,6 +31,11 @@ const REPORT = {
   mediaNotOnServer: [{ id: ALIEN.id, title: 'Alien', type: 'movie', year: '1979' }, { id: HEAT.id, title: 'HEAT', type: 'movie', year: '1995' }],
   bookCopiesToAdd: [{ id: DUNE.id, title: 'Dune', author: 'Frank Herbert', add: ['audio'], files: [] }],
   identifiersToAdd: [], seasonsToAdd: [], needsALook: [],
+  // Everything on the server, matched or not.
+  scannedBooks: [{ title: 'Project Hail Mary', author: 'Andy Weir', formats: ['audio'] }, { title: 'Dune', author: 'Frank Herbert', formats: ['ebook'] },
+                 { title: 'Left Hand of Darkness (Unabridged)', author: 'Ursula Le Guin', formats: ['audio'] },
+                 { title: 'Darkness, Left Hand Of', author: 'Le Guin', formats: ['audio'] }],
+  scannedMedia: [{ title: 'Heat', type: 'movie', year: '1996' }, { title: 'Alien (Director\'s Cut)', type: 'movie', year: '1979' }],
 };
 
 (async () => {
@@ -158,22 +163,28 @@ const REPORT = {
   check('all three maybe rows are gone', !(await rows()).some(k => k.startsWith('maybe:')), J(await rows()));
 
   // ── 7. A missing book is on the server under another name ───────────
-  await pick(`missingBook:the left hand of darkness#${GONE.id}`, 'On the server as…', 'left hand', 'Left Hand of Darkness (Unabridged)');
+  await row(`missingBook:the left hand of darkness#${GONE.id}`).getByRole('button', { name: 'On the server as…' }).click();
+  await page.fill('#serverScanSearch', 'darkness');
+  const hits = await page.$$eval('#serverScanHits button', bs => bs.map(b => b.textContent));
+  check('"On the server as…" searches every title on the server, not only the unmatched ones',
+    hits.some(h => /Darkness, Left Hand Of/.test(h)) && hits.some(h => /Left Hand of Darkness \(Unabridged\)/.test(h)), J(hits));
+  await page.locator('#serverScanHits button', { hasText: 'Darkness, Left Hand Of' }).click(); await page.waitForTimeout(400);
   M = matches();
-  check('"On the server as…" maps the scanned title to the missing book', M.same['Left Hand of Darkness (Unabridged)'] === GONE.id, J(M));
-  check('…and hides both the missing row and the scanned one', !(await rows()).some(k => /left hand/.test(k)), J(await rows()));
+  check('picking a title the scan did not list maps it to the missing book', M.same['Darkness, Left Hand Of'] === GONE.id, J(M));
+  check('…and hides the missing row', !(await rows()).includes(`missingBook:the left hand of darkness#${GONE.id}`), J(await rows()));
 
   // ── 8. Films ────────────────────────────────────────────────────────
   await pick('newMedia:heat', 'Already in library…', 'heat', 'HEAT');
-  await pick(`missingMedia:alien#${ALIEN.id}`, 'On the server as…', 'arr', 'Arrival');   // a wrong pick, but it is the user's to make
+  await pick(`missingMedia:alien#${ALIEN.id}`, 'On the server as…', 'director', "Alien (Director's Cut)");
   M = matches();
-  check('film answers go to "sameMedia", not the book answers', M.sameMedia.Heat === HEAT.id && M.sameMedia.Arrival === ALIEN.id && !('Heat' in M.same), J(M));
+  check('film answers go to "sameMedia", not the book answers', M.sameMedia.Heat === HEAT.id && M.sameMedia["Alien (Director's Cut)"] === ALIEN.id && !('Heat' in M.same), J(M));
 
   // ── 9. Hidden until the next scan ───────────────────────────────────
   await page.evaluate(() => closeServerScan()); await open();
   const left = await rows();
-  check('reopened, only the unanswered rows are left', J(left) === J(['new:klara and the sun']), J(left));
-  await row('new:klara and the sun').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
+  check('reopened, only the unanswered rows are left', J(left) === J(['new:klara and the sun', 'new:left hand of darkness (unabridged)', 'newMedia:arrival']), J(left));
+  await page.getByRole('button', { name: 'Import all (2)' }).click(); await page.waitForTimeout(300);
+  await row('newMedia:arrival').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
   check('with everything sorted, it says so', /Nothing to sort out/.test(await text('#serverScanClear')));
   remote['data/scan/report.json'] = { sha: 'r2', text: J({ ...REPORT, scannedAt: '2027-01-01T03:30:00Z' }) };
   await page.evaluate(() => closeServerScan()); await open();

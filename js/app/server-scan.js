@@ -193,9 +193,18 @@ function ssPickPool(item) {
   if (item.kind === 'newMedia') {
     return mediaLibrary.filter(m => !m.deleted).map(m => ({ id: m.id, title: m.title || '', sub: [m.year, m.type === 'tv' ? 'show' : 'film'].filter(Boolean).join(' · ') }));
   }
+  // Every title on the server, when the report lists them (scanner from
+  // 2026-12-31 on), else only the ones the scan could not match.
   const wanted = item.kind === 'missingBook' ? ['new', 'maybe'] : ['newMedia'];
-  return st.items.filter(i => wanted.includes(i.kind) && !hidden.has(i.key))
+  const unmatched = st.items.filter(i => wanted.includes(i.kind) && !hidden.has(i.key))
     .map(i => ({ key: i.key, title: i.rec.title, sub: i.kind === 'newMedia' ? String(i.rec.year || '') : (i.rec.author || '') }));
+  const all = item.kind === 'missingBook' ? st.report.scannedBooks : st.report.scannedMedia;
+  if (!Array.isArray(all) || !all.length) return unmatched;
+  const seen = new Set(unmatched.map(u => u.title.toLowerCase()));
+  return [...unmatched, ...all.filter(x => x && x.title && !seen.has(String(x.title).toLowerCase())).map(x => ({
+    scanned: x.title, title: x.title,
+    sub: item.kind === 'missingBook' ? [x.author, (x.formats || []).join(', ')].filter(Boolean).join(' · ') : [x.year, x.type === 'tv' ? 'show' : 'film'].filter(Boolean).join(' · '),
+  }))];
 }
 
 function ssPickerHtml(item) {
@@ -216,7 +225,8 @@ function paintServerScanHits() {
   const pool = ssPickPool(item);
   const hits = (words.length ? pool.filter(p => words.every(w => `${p.title} ${p.sub}`.toLowerCase().includes(w))) : pool).slice(0, 8);
   box.innerHTML = hits.length ? hits.map(p => {
-    const arg = p.key != null ? `{key:${esc(JSON.stringify(p.key))}}` : `{id:${esc(JSON.stringify(p.id))}}`;
+    const arg = p.key != null ? `{key:${esc(JSON.stringify(p.key))}}`
+      : p.scanned != null ? `{scanned:${esc(JSON.stringify(p.scanned))}}` : `{id:${esc(JSON.stringify(p.id))}}`;
     return `<button type="button" class="btn btn-sm" onclick="chooseServerScan(${arg})">${esc(p.title)}${p.sub ? ` <span class="muted">— ${esc(p.sub)}</span>` : ''}</button>`;
   }).join('') : `<span class="muted ss-note">${pool.length ? 'No match.' : 'Nothing to pick from.'}</span>`;
 }
@@ -310,12 +320,14 @@ function chooseServerScan(choice) {
     return ssAnswer(doc => { ssSameKey(doc, title); (media ? doc.sameMedia : doc.same)[title] = rec.id; },
       `Scan answer: "${title}" is "${rec.title}"`, [item.key], `Saved: “${title}” is your “${rec.title}”.`);
   }
-  const scanned = st.items.find(i => i.key === choice.key);
-  if (!scanned) return;
+  // A scanned row, or any title the server has (one the scan matched to
+  // something else included: the answer overrides that match).
+  const scanned = choice.key != null ? st.items.find(i => i.key === choice.key) : null;
+  const title = scanned ? scanned.rec.title : choice.scanned;
+  if (!title) return;
   const media = item.kind === 'missingMedia';
-  const title = scanned.rec.title;
   return ssAnswer(doc => { ssSameKey(doc, title); (media ? doc.sameMedia : doc.same)[title] = item.rec.id; },
-    `Scan answer: "${title}" is "${item.rec.title}"`, [item.key, scanned.key], `Saved: your “${item.rec.title}” is “${title}” on the server.`);
+    `Scan answer: "${title}" is "${item.rec.title}"`, scanned ? [item.key, scanned.key] : [item.key], `Saved: your “${item.rec.title}” is “${title}” on the server.`);
 }
 
 function dismissServerScan(key) {
