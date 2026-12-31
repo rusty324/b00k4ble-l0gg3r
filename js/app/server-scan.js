@@ -44,8 +44,13 @@ function serverScanItems(report) {
   for (const rec of report.newBooks || []) items.push({ kind: 'new', key: ssKey('new', rec.title), rec });
   for (const m of report.maybeAlreadyInApp || []) items.push({ kind: 'maybe', key: ssKey('maybe', m.record && m.record.title), rec: m.record, inApp: m.inApp || {} });
   for (const rec of report.newMedia || []) items.push({ kind: 'newMedia', key: ssKey('newMedia', rec.title), rec });
-  for (const b of report.booksNotOnServer || []) items.push({ kind: 'missingBook', key: ssKey('missingBook', b.title, b.id), rec: b });
-  for (const m of report.mediaNotOnServer || []) items.push({ kind: 'missingMedia', key: ssKey('missingMedia', m.title, m.id), rec: m });
+  // Only what is held as a file can be on the server: a book with only a
+  // physical copy, or a film or show held only on Blu-ray, DVD or streaming,
+  // is never listed as missing, also from a report an older scanner wrote.
+  const held = (list, id) => { const r = list.find(x => String(x.id) === String(id)); return r ? new Set((r.copies || []).map(c => String(c.format || '').toLowerCase())) : null; };
+  const onServer = (list, id, formats) => { const h = held(list, id); return !h || formats.some(f => h.has(f)); };
+  for (const b of (report.booksNotOnServer || []).filter(b => onServer(books, b.id, ['ebook', 'audio']))) items.push({ kind: 'missingBook', key: ssKey('missingBook', b.title, b.id), rec: b });
+  for (const m of (report.mediaNotOnServer || []).filter(m => onServer(mediaLibrary, m.id, ['digital']))) items.push({ kind: 'missingMedia', key: ssKey('missingMedia', m.title, m.id), rec: m });
   return items.filter(i => i.rec && i.rec.title);
 }
 

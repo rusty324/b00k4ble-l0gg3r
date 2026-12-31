@@ -11,6 +11,7 @@ const unb64 = s => Buffer.from(s, 'base64').toString('utf8');
 const DUNE = { id: 1700000000001, title: 'Dune', author: 'Frank Herbert', status: 'read', copies: [{ id: 'c1', format: 'ebook' }] };
 const DESERT = { id: 1700000000002, title: 'Desert Solitaire: A Season in the Wilderness', author: 'Edward Abbey', status: 'read', copies: [{ id: 'c2', format: 'audio' }] };
 const GONE = { id: 1700000000003, title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin', status: 'read', copies: [{ id: 'c3', format: 'audio' }] };
+const PAPER = { id: 1700000000004, title: 'Desert Solitaire (paperback)', author: 'Edward Abbey', status: 'read', copies: [{ id: 'c4', format: 'physical' }] };
 const HEAT = { id: 1700000000101, title: 'HEAT', type: 'movie', year: '1995', status: 'watched', rating: 0, copies: [{ format: 'bluray' }] };
 const ALIEN = { id: 1700000000102, title: 'Alien', type: 'movie', year: '1979', status: 'watched', rating: 0, copies: [{ format: 'digital' }] };
 const rec = (id, title, author, format) => ({ id, title, author, status: 'want', rating: 0, copies: [{ format }] });
@@ -25,8 +26,9 @@ const REPORT = {
   ],
   newMedia: [{ id: 9101, title: 'Heat', type: 'movie', year: '1996', status: 'want', rating: 0, copies: [{ format: 'digital' }] },
              { id: 9102, title: 'Arrival', type: 'movie', year: '2016', status: 'want', rating: 0, copies: [{ format: 'digital' }] }],
-  booksNotOnServer: [{ id: GONE.id, title: GONE.title, author: GONE.author, recordedAs: ['audio'] }],
-  mediaNotOnServer: [{ id: ALIEN.id, title: 'Alien', type: 'movie', year: '1979' }],
+  // An older scanner also listed titles held only on paper or on disc.
+  booksNotOnServer: [{ id: GONE.id, title: GONE.title, author: GONE.author, recordedAs: ['audio'] }, { id: PAPER.id, title: PAPER.title, author: PAPER.author, recordedAs: [] }],
+  mediaNotOnServer: [{ id: ALIEN.id, title: 'Alien', type: 'movie', year: '1979' }, { id: HEAT.id, title: 'HEAT', type: 'movie', year: '1995' }],
   bookCopiesToAdd: [{ id: DUNE.id, title: 'Dune', author: 'Frank Herbert', add: ['audio'], files: [] }],
   identifiersToAdd: [], seasonsToAdd: [], needsALook: [],
 };
@@ -60,7 +62,7 @@ const REPORT = {
     localStorage.setItem('myLibrary', JSON.stringify(bks));
     localStorage.setItem('mediaLibrary', JSON.stringify(med));
     for (const k of ['bookWishlist', 'videoGames']) localStorage.setItem(k, '[]');
-  }, [[DUNE, DESERT, GONE], [HEAT, ALIEN]]);
+  }, [[DUNE, DESERT, GONE, PAPER], [HEAT, ALIEN]]);
   const open = async () => { await page.evaluate(() => openServerScan()); await page.waitForTimeout(400); };
   const text = sel => page.locator(sel).innerText().catch(() => '');
   const rows = () => page.$$eval('#serverScanBody li[data-key]', ls => ls.map(l => l.dataset.key));
@@ -93,13 +95,15 @@ const REPORT = {
   await open();
   const k0 = await rows();
   check('every new, maybe and missing title is a row', k0.length === 4 + 3 + 2 + 1 + 1, J(k0));
+  check('a book held only on paper and a film held only on Blu-ray are not listed as missing from the server',
+    !k0.some(k => k.includes(String(PAPER.id)) || k.includes(String(HEAT.id))), J(k0));
   check('the scan time and the fixes list are shown', /Scanned/.test(await text('#serverScanBody')) && /Copies to add to books you have \(1\)/.test(await text('#serverScanBody')));
 
   // ── 4. Import one new book ──────────────────────────────────────────
   await row('new:project hail mary').getByRole('button', { name: 'Import', exact: true }).click();
   await page.waitForTimeout(900);
   const lib = await page.evaluate(() => books.map(b => b.title));
-  check('Import adds the book to the library', lib.includes('Project Hail Mary') && lib.length === 4, J(lib));
+  check('Import adds the book to the library', lib.includes('Project Hail Mary') && lib.length === 5, J(lib));
   check('…and it syncs like any other edit', /Project Hail Mary/.test(remote['data/books.json']?.text || ''));
   check('…and its row is gone', !(await rows()).includes('new:project hail mary'));
   check('Import touches nothing in scan/', !puts.some(p => p.startsWith('data/scan/')), J(puts));
@@ -109,7 +113,7 @@ const REPORT = {
   let M = matches();
   check('picking the library book writes "same" to scan/matches.json with its id',
     M && M.same['Desert Solitaire'] === DESERT.id && Array.isArray(M.different) && M.sameMedia && typeof M.sameMedia === 'object', J(M));
-  check('…the row is hidden, and nothing was imported', !(await rows()).includes('new:desert solitaire') && (await page.evaluate(() => books.length)) === 4);
+  check('…the row is hidden, and nothing was imported', !(await rows()).includes('new:desert solitaire') && (await page.evaluate(() => books.length)) === 5);
 
   // ── 6. Maybe rows: same, different, different + import ──────────────
   await row('maybe:dune: deluxe edition').getByRole('button', { name: 'Same book' }).click(); await page.waitForTimeout(400);
@@ -167,5 +171,5 @@ const REPORT = {
   check('Escape closes it', !(await page.evaluate(() => document.getElementById('serverScanModal').classList.contains('open'))));
   check('no page errors', errors.length === 0, J(errors));
   await browser.close();
-  finish();
+  process.exit(finish() ? 1 : 0);
 })().catch(crash);

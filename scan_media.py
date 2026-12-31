@@ -690,6 +690,18 @@ class MediaIndex:
         return (exact or loose or [None])[0]
 
 
+def app_media_formats(m):
+    """The formats an app film or show is held in: its copies, else the legacy list."""
+    if isinstance(m.get('copies'), list):
+        return {str(c.get('format', '')).lower() for c in m['copies'] if isinstance(c, dict)}
+    return {str(f).lower() for f in m.get('formats') or []}
+
+
+# Only a digital copy is a file that could be on the server; a Blu-ray, a DVD
+# or a streaming-only title is not looked for.
+ON_SERVER_MEDIA_FORMATS = {'digital'}
+
+
 def app_media_seasons(m):
     s = set()
     for c in m.get('copies') or []:
@@ -880,7 +892,7 @@ def compare_media(scanned, app_media, new_id, copy_format, same=None):
                 add_seasons.append({'id': hit.get('id'), 'title': hit.get('title'), 'addSeasons': sorted(extra),
                                     'files': s['files']})
     not_found = [{'id': m.get('id'), 'title': m.get('title'), 'type': m.get('type') or 'movie', 'year': m.get('year', '')}
-                 for m in app_media if id(m) not in matched]
+                 for m in app_media if id(m) not in matched and app_media_formats(m) & ON_SERVER_MEDIA_FORMATS]
     return new, add_seasons, not_found
 
 
