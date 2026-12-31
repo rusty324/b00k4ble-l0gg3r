@@ -1,60 +1,71 @@
 #!/usr/bin/env bash
 # nightly-scan.sh — run scan_media.py against the data repo and commit the
-# results to a branch of their own in that repo, for cron.
+# results into a folder of their own on its main branch, for cron.
 #
-#   scripts/nightly-scan.sh <data repo clone> [branch]
+#   scripts/nightly-scan.sh <data repo clone>
 #
-# <data repo clone> is a clone of the private data repo, on main. It is only
-# pulled and read: the app is the one writer of its files. The results go to
-# <branch> (default scan-reports), an orphan branch holding nothing but them,
-# kept in a second clone beside the first (<clone>-scan-reports). A commit
-# is made only when the results changed, so the branch's history is the list
-# of days something on the server or in the app changed.
+# <data repo clone> is a clone of the private data repo, on main. The app's
+# files in it are only read; the results go to <library folder>/scan/
+# (new-books.json, maybe-books.json, new-media.json, report.json, report.txt),
+# a folder nothing else writes, so the app and this script never edit the same
+# file. matches.json in that folder holds your answers about close matches:
+# edit it on GitHub, and the next run reads it.
+#
+# A commit is made only when the results changed, so main's history shows the
+# days something on the server or in the app did. If the app pushed in the
+# meantime, the commit is replayed on top of its (it touches other files) and
+# pushed again.
 #
 # Environment: MEDIA_ROOT (default /mnt/media), LIBRARY_FOLDER (default
-# mediaLibrarySaveData). The clone's own git settings (core.sshCommand for a
-# deploy key) are reused for the push, so the key needs write access.
+# mediaLibrarySaveData), SCAN_FOLDER (default <library folder>/scan). The
+# clone's own git settings (core.sshCommand for a deploy key) are used, so the
+# key needs write access.
 set -euo pipefail
 
-DATA=${1:?usage: nightly-scan.sh <data repo clone> [branch]}
-BRANCH=${2:-scan-reports}
+DATA=${1:?usage: nightly-scan.sh <data repo clone>}
 DATA=$(cd "$DATA" && pwd)
-OUT="$DATA-$BRANCH"
 SCANNER="$(cd "$(dirname "$0")/.." && pwd)/scan_media.py"
 MEDIA_ROOT=${MEDIA_ROOT:-/mnt/media}
 FOLDER=${LIBRARY_FOLDER:-mediaLibrarySaveData}
+SCAN=${SCAN_FOLDER:-$FOLDER/scan}
+OUT="$DATA/$SCAN"
+g() { git -C "$DATA" "$@"; }
 
-git -C "$DATA" pull -q --ff-only
+for k in user.name user.email; do
+  g config "$k" >/dev/null || g config "$k" "${USER:-scan}@$(hostname)"
+done
 
-if [ ! -d "$OUT/.git" ]; then
-  URL=$(git -C "$DATA" remote get-url origin)
-  SSH=$(git -C "$DATA" config --get core.sshCommand || true)
-  if git -C "$DATA" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-    GIT_SSH_COMMAND=${SSH:-ssh} git clone -q --single-branch -b "$BRANCH" "$URL" "$OUT"
-  else
-    # A first run: an empty branch with no history from main.
-    git init -q -b "$BRANCH" "$OUT"
-    git -C "$OUT" remote add origin "$URL"
-  fi
-  [ -n "$SSH" ] && git -C "$OUT" config core.sshCommand "$SSH"
-  for k in user.name user.email; do
-    git -C "$OUT" config "$k" >/dev/null || git -C "$OUT" config "$k" "$(git -C "$DATA" config "$k" || echo "${USER:-scan}@$(hostname)")"
-  done
-else
-  git -C "$OUT" pull -q --ff-only origin "$BRANCH" || true
+g pull -q --rebase origin main
+
+# Answers kept on the old scan-reports branch come along once.
+if [ ! -f "$OUT/matches.json" ] && g fetch -q origin scan-reports 2>/dev/null &&
+   g cat-file -e FETCH_HEAD:matches.json 2>/dev/null; then
+  mkdir -p "$OUT"
+  g show FETCH_HEAD:matches.json > "$OUT/matches.json"
+  echo "Brought matches.json over from the scan-reports branch."
 fi
 
 python3 "$SCANNER" --root "$MEDIA_ROOT" --data "$DATA/$FOLDER" --out "$OUT"
 
-git -C "$OUT" add -A
+g add -A -- "$SCAN"
 # The report's time, and the ids given to new records (taken from the clock),
 # change on every run; anything else is news.
-if git -C "$OUT" rev-parse -q --verify HEAD >/dev/null &&
-   git -C "$OUT" diff --cached --quiet -I '"scannedAt"' -I '^Scan of ' -I '^ *"id": [0-9]+,?$'; then
-  git -C "$OUT" reset -q
+if g rev-parse -q --verify "HEAD:$SCAN/report.json" >/dev/null &&
+   g diff --cached --quiet -I '"scannedAt"' -I '^Scan of ' -I '^ *"id": [0-9]+,?$' -- "$SCAN"; then
+  g reset -q -- "$SCAN"
+  g checkout -q -- "$SCAN" 2>/dev/null || true
   echo "No change since the last scan."
   exit 0
 fi
-git -C "$OUT" commit -q -m "Media scan $(date +%Y-%m-%d)"
-git -C "$OUT" push -q -u origin "$BRANCH"
-echo "Committed and pushed to $BRANCH."
+g commit -q -m "Media scan $(date +%Y-%m-%d)" -- "$SCAN"
+
+for try in 1 2 3; do
+  if g push -q origin HEAD:main; then
+    echo "Committed and pushed to main ($SCAN)."
+    exit 0
+  fi
+  sleep $((try * 5))
+  g pull -q --rebase origin main
+done
+echo "Could not push after three tries; the commit stays in $DATA and goes up with the next run." >&2
+exit 1

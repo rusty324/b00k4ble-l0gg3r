@@ -95,12 +95,19 @@ const J = JSON.stringify;
 
   const N = r.nightly;
   check('the nightly script runs three nights without error', J(N.status) === J([0, 0, 0]), N.err);
-  check('…commits the results to their own branch, holding only them',
-    J(N.files) === J(['maybe-books.json', 'new-books.json', 'new-media.json', 'report.json', 'report.txt']), J(N.files));
+  check('…commits the results into mediaLibrarySaveData/scan/ on main, beside the app\'s files',
+    J(N.tree) === J(['mediaLibrarySaveData/books.json', 'mediaLibrarySaveData/media.json',
+      'mediaLibrarySaveData/scan/matches.json', 'mediaLibrarySaveData/scan/maybe-books.json', 'mediaLibrarySaveData/scan/new-books.json',
+      'mediaLibrarySaveData/scan/new-media.json', 'mediaLibrarySaveData/scan/report.json', 'mediaLibrarySaveData/scan/report.txt',
+      'mediaLibrarySaveData/wishlist.json']), J(N.tree));
+  check('…bringing matches.json over from the old scan-reports branch, and using it',
+    /Brought matches\.json over/.test(N.out1) && N.answer_used === true, N.out1);
   check('…makes no commit when nothing changed, and one when the library did',
     J(N.commits) === J([1, 1, 2]) && /No change/.test(N.second), J(N.commits) + ' ' + N.second);
   check('…reads the library at its newest (a book added in the app is no longer offered)', N.artemis_gone === true);
-  check('…and never writes to main', J(N.main_files) === J(['mediaLibrarySaveData/books.json', 'mediaLibrarySaveData/media.json']), J(N.main_files));
+  check('…when the app pushes during a scan, replays its commit on top and pushes again, losing nothing of the app\'s',
+    N.raced === true && N.app_files_kept === true, J(N));
+  check('…and its commits touch nothing outside scan/', N.scan_touched_only_scan === true);
 
   // ── 2. Importing the results into the app ─────────────────────────
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mscan-'));

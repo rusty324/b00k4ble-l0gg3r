@@ -47,11 +47,12 @@ private data repo on the server, `git pull` it and pass
 `--data <clone>/<library folder>` instead of the two exports.
 
 Nightly, from cron: `scripts/nightly-scan.sh <data repo clone>` pulls the
-clone, scans, and commits the results to a `scan-reports` branch of the data
-repo (an orphan branch holding only them; `main`, which the app syncs, is
-never written). It commits only when the results changed, so the branch's
-history shows the days something did. The clone's deploy key needs write
-access for the push. Import only adds;
+clone, scans, and commits the results to `<library folder>/scan/` on the data
+repo's `main`, a folder only the script writes (the app's own files are never
+touched). It commits only when the results changed, and if the app pushed
+meanwhile it replays its commit on top. `matches.json` in that folder holds
+your answers about close matches; edit it on GitHub. The clone's deploy key
+needs write access for the push. Import only adds;
 export again before the next scan, so that what you imported is matched and
 not offered twice. `git pull` updates the script.
 
