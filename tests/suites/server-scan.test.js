@@ -98,8 +98,9 @@ const REPORT = {
   // On a phone every button shows its whole label and keeps its distance.
   const desktop = page.viewportSize();
   for (const width of [320, 393]) {
-    await page.setViewportSize({ width, height: 852 }); await page.waitForTimeout(400);   // .btn animates its size
+    await page.setViewportSize({ width, height: 852 }); await page.waitForTimeout(100);
     const bad = await page.evaluate(() => {
+      document.getAnimations().forEach(a => a.finish());   // .btn animates its size: measure where it ends up
       const out = [];
       for (const b of document.querySelectorAll('#serverScanBody .ss-list .btn')) {
         const r = document.createRange(); r.selectNodeContents(b);

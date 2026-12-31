@@ -61,7 +61,7 @@
   .btn-primary { flex: 1; justify-content: center; min-width: 0; }
   /* Server scan rows: share each line, but never narrower than the label
      (the rule above squashed "Same book" to a sliver). */
-  .ss-row .btn { flex: 1 0 auto; justify-content: center; }
+  .ss-row .btn, .ss-all .btn { flex: 1 0 auto; justify-content: center; }
   /* Let the "Add book" label truncate so the icon buttons keep 44px targets */
   #addBtnLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The label keeps its column and the options wrap beside it. These rows used
