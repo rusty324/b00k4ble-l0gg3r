@@ -88,6 +88,10 @@ touch('audiobooks/Andy Weir/Artemis.m4b')   # a single-file book straight in its
 touch('audiobooks/Edward Abbey/Desert Solitaire B006NT3LTE LC 64 22050 Stereo/a.m4b')
 touch('audiobooks/Nick Brokhausen/We Few 1977330894 LC 128 44100 Stereo/a.m4b')
 touch('audiobooks/The Great Courses/The History of Ancient Egypt/a.mp3')
+# OpenAudible single files straight in an author folder. Audiobookshelf makes
+# that folder one item named after the author, with the book's ASIN.
+touch('audiobooks/Mark Adams/Turn Right at Machu Picchu B004XYZ123 LC 64 22050 Stereo.m4b')
+touch('audiobooks/Thomas Cleary/Thomas Cleary.mp3')   # a file named only for its author
 # "Store metadata with item": Audiobookshelf's metadata.json beside the audio
 touch('audiobooks/Andy Weir/Project Hail Mary/metadata.json',
       json.dumps({'title': 'Project Hail Mary', 'authors': ['Andy Weir'], 'narrators': ['Ray Porter'],
@@ -95,7 +99,8 @@ touch('audiobooks/Andy Weir/Project Hail Mary/metadata.json',
 # Audiobookshelf's own metadata folder (outside the media folder)
 absmeta = tmp / 'absmeta'
 for item, meta in (('li_art', {'title': 'Artemis', 'authors': ['Andy Weir'], 'narrators': ['Rosario Dawson'], 'isbn': '978-1-5247-7952-0', 'asin': 'B0728ZY6X4'}),
-                   ('li_dune', {'title': 'Dune', 'authors': ['Frank Herbert'], 'isbn': '9781427201430', 'asin': 'B002V1OF70'})):
+                   ('li_dune', {'title': 'Dune', 'authors': ['Frank Herbert'], 'isbn': '9781427201430', 'asin': 'B002V1OF70'}),
+                   ('li_adams', {'title': 'Mark Adams', 'authors': ['Mark Adams'], 'asin': 'B004XYZ123'})):
     (absmeta / 'items' / item).mkdir(parents=True)
     (absmeta / 'items' / item / 'metadata.json').write_text(json.dumps(meta))
 
