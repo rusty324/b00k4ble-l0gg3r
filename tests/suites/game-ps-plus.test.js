@@ -52,5 +52,5 @@ const J = JSON.stringify;
     pcLabels.includes('Subscription') && await page.locator(`${row(0)} [data-field="store"]`).count() === 1, J(pcLabels));
 
   check('no page errors', !errors.length, errors.join(' | '));
-  await browser.close(); finish();
+  await browser.close(); process.exit(finish() ? 1 : 0);
 })().catch(crash);

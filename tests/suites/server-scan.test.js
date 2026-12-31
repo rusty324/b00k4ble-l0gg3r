@@ -99,6 +99,33 @@ const REPORT = {
     !k0.some(k => k.includes(String(PAPER.id)) || k.includes(String(HEAT.id))), J(k0));
   check('the scan time and the fixes list are shown', /Scanned/.test(await text('#serverScanBody')) && /Copies to add to books you have \(1\)/.test(await text('#serverScanBody')));
 
+  // On a phone every button shows its whole label and keeps its distance.
+  const desktop = page.viewportSize();
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 852 }); await page.waitForTimeout(100);
+    const bad = await page.evaluate(() => {
+      document.getAnimations().forEach(a => a.finish());   // .btn animates its size: measure where it ends up
+      const out = [];
+      for (const b of document.querySelectorAll('#serverScanBody .ss-list .btn')) {
+        const r = document.createRange(); r.selectNodeContents(b);
+        const t = r.getBoundingClientRect(), box = b.getBoundingClientRect();
+        if (t.left < box.left + 4 || t.right > box.right - 4) out.push(`${b.textContent}: label cut off`);
+        const list = b.closest('.ss-list').getBoundingClientRect();
+        if (box.left < list.left - 1 || box.right > list.right + 1) out.push(`${b.textContent}: outside the list`);
+      }
+      for (const row of document.querySelectorAll('#serverScanBody .ss-row')) {
+        const kids = [...row.children].map(k => [k.textContent, k.getBoundingClientRect()]);
+        kids.forEach(([an, a], i) => kids.slice(i + 1).forEach(([bn, b]) => {
+          const gap = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+          if (gap < 7.5) out.push(`${an} / ${bn}: ${gap}px apart`);
+        }));
+      }
+      return out;
+    });
+    check(`at ${width}px no button is squashed, cut off or crowded`, bad.length === 0, J(bad));
+  }
+  await page.setViewportSize(desktop);
+
   // ── 4. Import one new book ──────────────────────────────────────────
   await row('new:project hail mary').getByRole('button', { name: 'Import', exact: true }).click();
   await page.waitForTimeout(900);

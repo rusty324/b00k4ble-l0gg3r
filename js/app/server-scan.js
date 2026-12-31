@@ -146,7 +146,7 @@ function paintServerScan() {
     list('ssNew', 'New books on the server', newBooks, i => row(i, ssBookLine(i.rec),
       btn('Import', `importServerScan([${q(i.key)}])`, 'btn-primary') + btn('Already in library…', `pickServerScan(${q(i.key)})`)),
     'Not in your library. Import adds them as new books; if one is already there under another name, say which, and the next scan stops listing it.',
-    newBooks.length > 1 ? `<p>${btn(`Import all (${newBooks.length.toLocaleString()})`, 'importServerScan(null, \'new\')', 'btn-primary')}</p>` : ''),
+    newBooks.length > 1 ? `<p class="ss-all">${btn(`Import all (${newBooks.length.toLocaleString()})`, 'importServerScan(null, \'new\')', 'btn-primary')}</p>` : ''),
     list('ssMaybe', 'Maybe already in your library', maybe, i => row(i,
       `${ssBookLine(i.rec)}<br><span class="muted ss-note">looks like your “${esc(i.inApp.title || '')}”${i.inApp.author ? ` by ${esc(i.inApp.author)}` : ''}</span>`,
       btn('Same book', `answerServerScan(${q(i.key)}, 'same')`, 'btn-primary') + btn('Not the same', `answerServerScan(${q(i.key)}, 'different')`)
@@ -154,7 +154,7 @@ function paintServerScan() {
     'The scan thinks these are books you have under a slightly different title.'),
     list('ssNewMedia', 'New films and shows on the server', newMedia, i => row(i, ssMediaLine(i.rec),
       btn('Import', `importServerScan([${q(i.key)}])`, 'btn-primary') + btn('Already in library…', `pickServerScan(${q(i.key)})`)),
-    '', newMedia.length > 1 ? `<p>${btn(`Import all (${newMedia.length.toLocaleString()})`, 'importServerScan(null, \'newMedia\')', 'btn-primary')}</p>` : ''),
+    '', newMedia.length > 1 ? `<p class="ss-all">${btn(`Import all (${newMedia.length.toLocaleString()})`, 'importServerScan(null, \'newMedia\')', 'btn-primary')}</p>` : ''),
     list('ssMissBooks', 'In your library, not found on the server', missBooks, i => row(i, ssBookLine(i.rec),
       btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Hide', `dismissServerScan(${q(i.key)})`)),
     'Ebooks and audiobooks in your library the scan did not find. If one is on the server under another name, pick it.'),
