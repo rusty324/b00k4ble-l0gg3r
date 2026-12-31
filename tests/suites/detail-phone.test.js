@@ -56,12 +56,13 @@ const BOOKS = [
     const b = await page.evaluate(() => {
       document.getAnimations().forEach(a => { try { a.finish(); } catch { /* endless */ } });
       const bar = document.getElementById('updateBanner'), box = bar.getBoundingClientRect();
+      // clientWidth, not innerWidth: the app's 6px scrollbar takes up room in WebKit.
       const spill = [...bar.children].filter(el => {
         const r = document.createRange(); r.selectNodeContents(el);
         const t = r.getBoundingClientRect(), e = el.getBoundingClientRect();
         return t.left < e.left - 1 || t.right > e.right + 1 || e.right > box.right || e.left < box.left;
       }).map(el => el.textContent);
-      return { left: Math.round(box.left), right: Math.round(innerWidth - box.right), h: Math.round(box.height), spill };
+      return { left: Math.round(box.left), right: Math.round(document.documentElement.clientWidth - box.right), h: Math.round(box.height), spill };
     });
     await page.screenshot({ path: shot(`banner-${width}.png`) });
     check(`${width}px: the update banner's text and buttons stay inside it`, b.spill.length === 0, J(b));
