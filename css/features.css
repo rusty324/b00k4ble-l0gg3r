@@ -228,8 +228,12 @@ body.modal-open {
 }
 
 /* "A new version is available" (js/app/update-check.js) */
-#updateBanner { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 2000;
-  display: flex; align-items: center; gap: 0.6rem; max-width: calc(100vw - 32px); box-sizing: border-box;
+/* Centred by auto margins, not left: 50%, which let it use only half the
+   screen. The buttons keep their size: the phone's .btn-primary
+   { flex: 1; min-width: 0 } squeezed "Reload" out of its own box. */
+#updateBanner { position: fixed; left: 16px; right: 16px; width: fit-content; margin: 0 auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 2000;
+  display: flex; align-items: center; gap: 0.6rem; box-sizing: border-box;
   background: var(--surface, #fff); color: var(--text); border: 1px solid var(--border, #ccc); border-radius: 12px;
   padding: 0.6rem 0.75rem; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 14px; }
+#updateBanner .btn, #updateBanner .update-dismiss { flex: none; white-space: nowrap; }
 #updateBanner .update-dismiss { background: none; border: 0; color: var(--text-muted); font-size: 16px; cursor: pointer; padding: 4px; }

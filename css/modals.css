@@ -306,6 +306,13 @@ label:has(> input[type="checkbox"]:focus):not(:hover) { outline: 2px solid var(-
                 font-size: 14px; line-height: 1.45; }
 .detail-facts dt { color: var(--text-light); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; padding-top: 0.15rem; }
 .detail-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+/* On a phone the label goes above its value: beside it, the longest label
+   ("Series stories in anthologies") took over half the sheet and values broke
+   mid-word. */
+@media (max-width: 600px) {
+  .detail-facts { grid-template-columns: minmax(0, 1fr); row-gap: 0.1rem; }
+  .detail-facts dd:not(:last-child) { margin-bottom: 0.6rem; }
+}
 .detail-section { margin-bottom: 1rem; }
 .detail-label { font-size: 12px; color: var(--text-light); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 0.35rem; }
 .detail-notes { font-size: 14px; color: var(--text); white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
@@ -511,7 +518,7 @@ img.fmt-icon { width: 1.15em; height: 1.15em; object-fit: contain; vertical-alig
 img.vol-row-tile { object-fit: cover; }
 .set-tile { font-size: 20px; background: var(--surface-2, transparent); }
 .set-all-btn { width: 100%; margin-top: 10px; min-height: 44px; }
-.set-link { background: none; border: 0; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }
+.set-link { background: none; border: 0; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; text-align: inherit; }
 
 /* ⋯ → Theme… (js/app/shell.js) */
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 8px 0 4px; }
@@ -616,7 +623,8 @@ img.vol-row-tile { object-fit: cover; }
 .story-meta { color: var(--text-muted); font-size: 13px; }
 .story-series-tag { font-style: italic; }
 .story-flags { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.story-read { margin-left: 0.4rem; padding: 0 0.55rem; min-height: 0; line-height: 1.7; font: inherit; font-size: 12px; border: 1px solid var(--border);
+.story-list li > :nth-last-child(2) { margin-right: 0.4rem; }   /* before the pill; no indent when it wraps to its own line */
+.story-read { white-space: nowrap; padding: 0 0.55rem; min-height: 0; line-height: 1.7; font: inherit; font-size: 12px; border: 1px solid var(--border);
   border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; }
 .story-read.on { color: var(--text); border-color: var(--amber-600); }
 
