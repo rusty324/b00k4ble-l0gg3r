@@ -201,22 +201,55 @@ function paintServerScan() {
       btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Not on the server', `elsewhereServerScan(${q(i.key)})`))),
   ].join('');
 
+  // Changes to books you have, one tap each. These start folded; one you
+  // open stays open.
+  const open = new Set([...body.querySelectorAll('details.ss-list[id]')].filter(d => d.open).map(d => d.id));
+  const fixList = (id, kind, label, intro, line, actions, all) => {
+    const rows = ssFixRows(kind);
+    return rows.length ? `
+    <details class="resolve-list ss-list" id="${id}"${open.has(id) ? ' open' : ''}><summary>${esc(label)} (${rows.length.toLocaleString()})</summary>
+      <p class="muted ss-note">${intro}</p>${rows.length > 1 ? `<p class="ss-all">${all(rows.length.toLocaleString())}</p>` : ''}
+      <ul>${rows.slice(0, 300).map(x => `<li data-key="${esc(x.key)}"><div class="ss-row"><span class="ss-name">${line(x)}</span>${actions(x)}</div></li>`).join('')}
+      ${rows.length > 300 ? `<li class="muted ss-note">…and ${(rows.length - 300).toLocaleString()} more</li>` : ''}</ul></details>` : '';
+  };
+  const note = s => `<br><span class="muted ss-note">${s}</span>`;
+  const idText = ids => ['isbn', 'asin'].filter(k => ids && ids[k]).map(k => `${k.toUpperCase()} ${esc(ids[k])}`).join(' · ');
+  const who = x => `${esc(x.title)}${x.author ? ` <span class="muted">— ${esc(x.author)}</span>` : ''}`;
+  const addBtns = kind => [x => btn('Add', `applyServerScanFix('${kind}', ${q(x.key)})`, 'btn-primary'), n => btn(`Add all (${n})`, `applyServerScanFix('${kind}')`, 'btn-primary')];
+  const edits = [
+    fixList('ssAddCopies', 'copies', 'Copies to add to books you have',
+      'The server has these books in a format your library does not list. Add records that copy, with its ISBN, ASIN and narrator when the server knows them.',
+      x => who(x) + note(`Add ${esc(ssFormats(x.add))}${x.add.map(f => idText((x.ids || {})[f])).filter(Boolean).map(t => ` · ${t}`).join('')}${(x.files || [])[0] ? `<br>${esc(x.files[0])}` : ''}`), ...addBtns('copies')),
+    fixList('ssAddIds', 'ids', 'ISBNs and ASINs to add',
+      'Your library has the copy without the number the server knows for it. Add fills only blanks.',
+      x => who(x) + note(`${esc(SS_FORMAT[x.format] || x.format)} · ${idText(x)}`), ...addBtns('ids')),
+    fixList('ssDiffIds', 'differ', 'ISBNs and ASINs that differ',
+      'Your copy has one number and the server another. Usually two editions of one book; now and then a wrong match or a typo. “Keep mine” is remembered until the server’s number changes.',
+      x => who(x) + note(`${esc(SS_FORMAT[x.format] || x.format)} ${x.kind.toUpperCase()}<br>Yours: ${esc(x.app)}<br>Server: ${esc(x.server)}`),
+      x => btn('Keep mine', `keepServerScanIds(${q(x.key)})`) + btn('Use server’s', `applyServerScanFix('differ', ${q(x.key)})`),
+      n => btn(`Keep all mine (${n})`, 'keepServerScanIds()')),
+  ].join('');
+
   const fixes = [
-    ['Copies to add to books you have', r.bookCopiesToAdd, x => `${esc(x.title)} <span class="muted">— add ${esc((x.add || []).join(', '))}</span>`],
-    ['ISBNs and ASINs to add', r.identifiersToAdd, x => `${esc(x.title)} <span class="muted">— ${esc(x.format || '')} ${x.isbn ? `ISBN ${esc(x.isbn)}` : ''} ${x.asin ? `ASIN ${esc(x.asin)}` : ''}</span>`],
-    ['Seasons to add', r.seasonsToAdd, x => `${esc(x.title)} <span class="muted">— seasons ${esc((x.addSeasons || []).join(', '))}</span>`],
-    ['Needs a look', r.needsALook, x => `${esc(x.title || '')} <span class="muted">— ${esc(x.why || '')}</span>`],
-  ].filter(([, rows]) => rows && rows.length).map(([label, rows, line]) => `
-    <details class="resolve-list ss-list"><summary>${esc(label)} (${rows.length.toLocaleString()})</summary>
+    ['Seasons to add', r.seasonsToAdd, x => `${esc(x.title)} <span class="muted">— seasons ${esc((x.addSeasons || []).join(', '))}</span>`, 'ssSeasons'],
+    ['Needs a look', r.needsALook, x => `${esc(x.title || '')} <span class="muted">— ${esc(x.why || '')}</span>`, 'ssLook'],
+  ].filter(([, rows]) => rows && rows.length).map(([label, rows, line, id]) => `
+    <details class="resolve-list ss-list" id="${id}"${open.has(id) ? ' open' : ''}><summary>${esc(label)} (${rows.length.toLocaleString()})</summary>
       <ul>${rows.slice(0, 300).map(x => `<li>${line(x)}</li>`).join('')}</ul></details>`).join('');
 
+  // A repaint keeps every list, and the window, where it was scrolled to.
+  const box = body.closest('.modal'), top = box ? box.scrollTop : 0;
+  const scrolls = [...body.querySelectorAll('details.ss-list[id] > ul')].map(u => [u.parentElement.id, u.scrollTop]);
   body.innerHTML = `${head}
     <p class="dupes-intro">Scanned ${esc(whenText)}. Your answers are saved to <code>${esc(window.ghScanFiles.path('matches.json'))}</code>
       for the next scan, and answered titles stay hidden here until then.</p>
-    ${st.note ? `<p class="cover-dl-status" role="status" id="serverScanNote">${esc(st.note)}</p>` : ''}
-    ${sections || '<p class="dupes-intro" id="serverScanClear"><b>Nothing to sort out.</b> The server and your library agree.</p>'}
+    ${st.note ? `<p class="cover-dl-status" role="status" id="serverScanNote">${esc(st.note)}${st.undo && st.undo === _undo[_undo.length - 1] ? ` ${btn('Undo', 'undoServerScanFix()')}` : ''}</p>` : ''}
+    ${sections || edits || '<p class="dupes-intro" id="serverScanClear"><b>Nothing to sort out.</b> The server and your library agree.</p>'}
+    ${sections ? edits : ''}
     ${fixes ? `<p class="muted ss-note">To fix by hand (an import only adds new titles):</p>${fixes}` : ''}
     ${foot()}`;
+  for (const [id, y] of scrolls) { const u = document.querySelector(`#${id} > ul`); if (u) u.scrollTop = y; }
+  if (box) box.scrollTop = top;
   const input = body.querySelector('.ss-pick input');
   if (input) { input.focus(); paintServerScanHits(); }
 }
@@ -304,6 +337,7 @@ async function writeServerScanMatches(change, message) {
     }
     for (const k of ['same', 'sameMedia']) if (!doc[k] || typeof doc[k] !== 'object' || Array.isArray(doc[k])) doc[k] = {};
     for (const k of ['different', 'notOnServerMedia']) if (!Array.isArray(doc[k])) doc[k] = [];
+    if (!doc.keepIds || typeof doc.keepIds !== 'object' || Array.isArray(doc.keepIds)) doc.keepIds = {};
     if (!doc.notOnServer || typeof doc.notOnServer !== 'object' || Array.isArray(doc.notOnServer)) doc.notOnServer = {};
     change(doc);
     try {
@@ -418,6 +452,119 @@ function elsewhereServerScan(key) {
   return ssAnswer(doc => { const was = Array.isArray(doc.notOnServer[id]) ? doc.notOnServer[id] : []; doc.notOnServer[id] = [...new Set([...was, ...fmts])]; },
     `Scan answer: the ${ssFormats(fmts)} of "${item.rec.title}" is not on the server`, [key],
     `Saved: the ${ssFormats(fmts)} of “${item.rec.title}” is not on the server, and won't be listed again.`);
+}
+
+// ─── changes to books you have ─────────────────────────────────────────
+// Copies, ISBNs and ASINs the server has and the library does not, and the
+// ones that differ. What is listed is checked against the library as it is
+// now, so a row goes once the book has it, here or by hand, and comes back
+// with Undo.
+const ssCopiesOf = (b, format) => (b.copies || []).filter(c => c.format === format);
+const ssIsbn = v => {   // an ISBN-10 as its ISBN-13
+  const s = cleanIsbn(v);
+  if (!/^\d{9}[\dX]$/.test(s)) return s;
+  const d = '978' + s.slice(0, 9);
+  return d + (10 - [...d].reduce((n, c, i) => n + c * (i % 2 ? 3 : 1), 0) % 10) % 10;
+};
+const ssSameId = (kind, a, b) => (kind === 'isbn' ? ssIsbn(a) === ssIsbn(b) : cleanAsin(a) === cleanAsin(b));
+
+function ssFixRows(kind) {
+  const r = _serverScan.report;
+  const byId = new Map(books.filter(b => !b.deleted).map(b => [String(b.id), b]));
+  const rows = [];
+  if (kind === 'copies') {
+    for (const x of r.bookCopiesToAdd || []) {
+      const b = byId.get(String(x.id));
+      const add = b ? (x.add || []).filter(f => SS_FORMAT[f] && !ssCopiesOf(b, f).length) : [];
+      if (add.length) rows.push({ ...x, add, title: b.title, author: b.author, key: `copies:${x.id}:${add.join('+')}` });
+    }
+  } else if (kind === 'ids') {
+    for (const x of r.identifiersToAdd || []) {
+      const b = byId.get(String(x.id)), copies = b ? ssCopiesOf(b, x.format) : [];
+      const { isbn, asin, ...rest } = x, lack = {};
+      for (const [k, v] of [['isbn', isbn], ['asin', asin]]) if (v && copies.length && !copies.some(c => c[k])) lack[k] = v;
+      if (lack.isbn || lack.asin) rows.push({ ...rest, ...lack, title: b.title, author: b.author, key: `ids:${x.id}:${x.format}` });
+    }
+  } else {
+    const hidden = serverScanHidden(r);
+    for (const x of r.identifiersDiffer || []) {
+      if (!x || !['isbn', 'asin'].includes(x.kind)) continue;
+      const b = byId.get(String(x.id)), copies = b ? ssCopiesOf(b, x.format) : [];
+      const key = `differ:${x.id}:${x.format}:${x.kind}:${x.server}`;
+      if (!hidden.has(key) && copies.some(c => c[x.kind] && ssSameId(x.kind, c[x.kind], x.app)) && !copies.some(c => c[x.kind] && ssSameId(x.kind, c[x.kind], x.server))) {
+        rows.push({ ...x, title: b.title, author: b.author, key });
+      }
+    }
+  }
+  const seen = new Set();   // two server entries can say the same of one book
+  return rows.filter(x => !seen.has(x.key) && seen.add(x.key));
+}
+
+// One row's change (key), or every row's of its list. One Undo for the lot.
+function applyServerScanFix(kind, key) {
+  const st = _serverScan;
+  if (!st || st.busy) return;
+  const rows = ssFixRows(kind).filter(x => key == null || x.key === key);
+  if (!rows.length) return;
+  const many = n => n.toLocaleString();
+  const label = rows.length === 1
+    ? (kind === 'copies' ? `Added the ${ssFormats(rows[0].add)} to “${rows[0].title}”`
+      : kind === 'ids' ? `Added the ${SS_FORMAT[rows[0].format] || rows[0].format} ${['isbn', 'asin'].filter(k => rows[0][k]).map(k => k.toUpperCase()).join(' and ')} of “${rows[0].title}”`
+        : `Changed the ${SS_FORMAT[rows[0].format] || rows[0].format} ${rows[0].kind.toUpperCase()} of “${rows[0].title}”`)
+    : kind === 'copies' ? `Added copies to ${many(rows.length)} books` : `Added the ISBN or ASIN of ${many(rows.length)} copies`;
+  const ids = [...new Set(rows.map(x => String(x.id)))];
+  rememberUndo('books', label, [], books.filter(b => ids.includes(String(b.id))).map(b => b.id));
+  st.undo = _undo[_undo.length - 1];
+  const changes = new Map();
+  for (const x of rows) changes.set(String(x.id), [...(changes.get(String(x.id)) || []), x]);
+  books = books.map(b => {
+    const todo = changes.get(String(b.id));
+    if (!todo) return b;
+    const copies = (b.copies || []).map(c => ({ ...c }));
+    for (const x of todo) {
+      if (kind === 'copies') {
+        for (const format of x.add) copies.push({ format, ...((x.ids || {})[format] || {}), ...(format === 'audio' && x.narrator ? { narrator: x.narrator } : {}) });
+      } else if (kind === 'ids') {
+        const c = copies.find(c => c.format === x.format);
+        for (const k of ['isbn', 'asin']) if (x[k]) c[k] = x[k];
+      } else {
+        copies.find(c => c.format === x.format && c[x.kind] && ssSameId(x.kind, c[x.kind], x.app))[x.kind] = x.server;
+      }
+    }
+    return normalizeBook({ ...b, copies });
+  });
+  save();
+  renderPage();
+  st.note = `${label}.`;
+  st.pick = null;
+  paintServerScan();
+}
+
+function undoServerScanFix() {
+  const st = _serverScan;
+  if (!st || st.busy || !st.undo || st.undo !== _undo[_undo.length - 1]) return;
+  const label = st.undo.label;
+  st.undo = null;
+  undoLast();
+  st.note = `Undone: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`;
+  paintServerScan();
+}
+
+// "Keep mine", for one differing number or all of them: later scans leave it
+// out, until the server has yet another.
+function keepServerScanIds(key) {
+  const st = _serverScan;
+  if (!st || st.busy) return;
+  const rows = ssFixRows('differ').filter(x => key == null || x.key === key);
+  if (!rows.length) return;
+  const what = rows.length === 1 ? `the ${rows[0].kind.toUpperCase()} of “${rows[0].title}”` : `your ${rows.length.toLocaleString()} ISBNs and ASINs`;
+  return ssAnswer(doc => {
+    for (const x of rows) {
+      const was = Array.isArray(doc.keepIds[x.id]) ? doc.keepIds[x.id] : [];
+      doc.keepIds[x.id] = [...new Set([...was, `${x.kind}:${x.server}`])];
+    }
+  }, `Scan answer: keep ${rows.length === 1 ? `the ${rows[0].kind.toUpperCase()} of "${rows[0].title}"` : `${rows.length} ISBNs and ASINs`}`,
+  rows.map(x => x.key), `Saved: kept ${what} as ${rows.length === 1 ? 'it is' : 'they are'}.`);
 }
 
 // ─── import ────────────────────────────────────────────────────────────

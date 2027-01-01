@@ -141,6 +141,9 @@ const J = JSON.stringify;
     M.links['abs:item-dune'] === 10 && !miss(r.match_renamed)[10], J(r.match_renamed.booksNotOnServer));
   const m3 = miss(r.match_answered);
   check('answers by server id and "notOnServer" settle those formats for good', !m3[3] && !m3[12] && !!m3[4], J(m3));
+  check('a number that differs is listed with both; the same ISBN as 10 and 13 digits is not a difference',
+    J(M.identifiersDiffer) === J([{ id: 14, title: 'Other Isbn', author: 'Ida Num', format: 'ebook', kind: 'isbn', app: '9780804429573', server: '9780441013593' }]), J(M.identifiersDiffer));
+  check('…and not again once "keepIds" keeps yours', r.match_answered.identifiersDiffer.length === 0, J(r.match_answered.identifiersDiffer));
   check('an ISBN-10 compares as its ISBN-13', J(r.isbn) === J(['9780441569595', '9780804429573']), J(r.isbn));
 
   // ── 2. Importing the results into the app ─────────────────────────

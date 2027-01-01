@@ -47,6 +47,8 @@ are read on every scan, so a book you have settled is not asked about again:
 is (its id, or its title); "different" marks one as not the book it
 resembles, so it counts as new; "notOnServer" names the formats of an app
 book you hold elsewhere (Kindle, Audible), not to be listed as missing.
+"keepIds" ({"<app id>": ["isbn:<the server's>"]}) keeps your own ISBN or
+ASIN where the server's differs.
 "sameMedia" and "notOnServerMedia" (a list of ids) do the same for films and
 shows. The app's Server scan view (⋯ → Server scan) writes these for you.
 
@@ -67,6 +69,8 @@ The report also lists what import cannot do for you, to fix by hand:
       that its copies do not list.
     - ISBN / ASIN to add: a copy the app holds without the identifier the
       server knows for it.
+    - ISBN / ASIN that differ: the copy has another one than the server does.
+      Often two editions; sometimes a wrong match, or a typing error.
 
 Identifiers, per copy: an ebook's ISBN from Calibre (or the epub's own
 metadata) and its Kindle ASIN from Calibre's "amazon" identifier; an
@@ -1016,7 +1020,8 @@ class Answers:
      "different": ["<server id or book title>"],
      "notOnServer": {"<app id>": ["ebook", "audio"]},
      "sameMedia": {"<film or show title as the scan shows it>": <app id or app title>},
-     "notOnServerMedia": [<app id>]}
+     "notOnServerMedia": [<app id>],
+     "keepIds": {"<app id>": ["isbn:<the server's>", "asin:<the server's>"]}}
     A server id ("calibre:…", "abs:…", as in the report) names one entry on
     the server and wins over a title, which an ebook and an audiobook share.
     """
@@ -1028,6 +1033,10 @@ class Answers:
         self.different = {title_key(t) for t in self.different_ids}
         self.same_media = {title_key(k): v for k, v in (doc.get('sameMedia') or {}).items()}
         self.elsewhere = {str(k): {str(f).lower() for f in v} for k, v in (doc.get('notOnServer') or {}).items()}
+        self.keep_ids = {}
+        for k, v in (doc.get('keepIds') or {}).items():
+            pairs = [str(x).split(':', 1) for x in v if ':' in str(x)]
+            self.keep_ids[str(k)] = {f'{kind}:{same_id(kind, x)}' for kind, x in pairs}
         self.elsewhere_media = {str(i) for i in doc.get('notOnServerMedia') or []}
 
     def told(self, entry):
@@ -1064,6 +1073,18 @@ def load_links(path):
 
 def entry_titles(entry):
     return [entry['title']] + list(entry.get('altTitles') or [])
+
+
+def same_id(kind, v):
+    """An ISBN or ASIN as compared: an ISBN-10 as its ISBN-13, punctuation gone."""
+    return (isbn13(v) if kind == 'isbn' else '') or re.sub(r'[^0-9A-Z]', '', str(v or '').upper())
+
+
+def copies_of(b, fmt):
+    """An app book's copies in one format, read the way the app reads an older record without copies."""
+    held = b['copies'] if isinstance(b.get('copies'), list) else \
+        [{'format': f, 'isbn': b.get('isbn'), 'asin': b.get('asin')} for f in app_book_formats(b)]
+    return [c for c in held if isinstance(c, dict) and str(c.get('format')).lower() == fmt]
 
 
 def suggest(b, missing, loose, limit=3):
@@ -1108,7 +1129,7 @@ def compare_books(scanned, app_books, new_id, answers=None, links=None, series=f
             idx.add(b, (), f'{title}: {b["subtitle"]}', b.get('author', ''))
         by_app_id[str(b.get('id'))] = b
         by_app_title.setdefault(title_key(title), b)
-    new, add_copies, review, add_ids_rows, maybe = [], [], [], [], []
+    new, add_copies, review, add_ids_rows, maybe, differ = [], [], [], [], [], []
     found, entry_app, new_links = {}, {}, {}      # found: id(app book) -> {format: [server title]}
 
     def match(e):
@@ -1151,28 +1172,39 @@ def compare_books(scanned, app_books, new_id, answers=None, links=None, series=f
                 new_links[e['sids'][0]] = hits[0]['id']
         for hits, es in groups.values():
             formats = set().union(*(e['formats'] for e in es))
-            ids = {}
+            ids, every = {}, {}            # the first value of each kind, and all of them
             for e in es:
                 for f, v in (e.get('ids') or {}).items():
                     for k, x in v.items():
                         if x:
                             ids.setdefault(f, {}).setdefault(k, x)
+                            every.setdefault((f, k), set()).add(same_id(k, x))
             hit = hits[0]
             missing = sorted(formats - set().union(*(app_book_formats(h) for h in hits)))
+            narrator = next((e['narrator'] for e in es if e.get('narrator')), '')
             if missing:
                 add_copies.append({'id': hit.get('id'), 'title': hit.get('title'), 'author': hit.get('author'),
                                    'add': missing, 'ids': {f: v for f, v in ids.items() if f in missing and v},
+                                   **({'narrator': narrator} if narrator and 'audio' in missing else {}),
                                    'files': [f for e in es for f in e['files']]})
             # Identifiers the server knows for a copy the app holds without them.
             for fmt, got_ids in ids.items():
                 h = next((x for x in hits if fmt in app_book_formats(x)), hit)
-                held = h['copies'] if isinstance(h.get('copies'), list) else \
-                    [{'format': f, 'isbn': h.get('isbn'), 'asin': h.get('asin')} for f in app_book_formats(h)]
-                copies = [c for c in held if isinstance(c, dict) and str(c.get('format')).lower() == fmt]
+                copies = copies_of(h, fmt)
                 lack = {k: v for k, v in got_ids.items() if v and not any(c.get(k) for c in copies)}
                 if copies and lack:
                     add_ids_rows.append({'id': h.get('id'), 'title': h.get('title'), 'author': h.get('author'),
                                          'format': fmt, **lack})
+                # …and those it holds with another: none of its copies in this
+                # format, in any record of the book, has one the server has.
+                for k, x in got_ids.items():
+                    have = [(r, c[k]) for r in hits for c in copies_of(r, fmt) if c.get(k)]
+                    if not have or {same_id(k, v) for _, v in have} & every[(fmt, k)]:
+                        continue
+                    r, v = have[0]
+                    if f'{k}:{same_id(k, x)}' not in answers.keep_ids.get(str(r.get('id')), ()):
+                        differ.append({'id': r.get('id'), 'title': r.get('title'), 'author': r.get('author'),
+                                       'format': fmt, 'kind': k, 'app': v, 'server': x})
 
     loose = []                             # entries nothing was matched to
     for s in unmatched:
@@ -1225,7 +1257,7 @@ def compare_books(scanned, app_books, new_id, answers=None, links=None, series=f
             if near:
                 row['suggest'] = near
             not_found.append(row)
-    return {'new': new, 'addCopies': add_copies, 'notFound': not_found, 'review': review, 'addIds': add_ids_rows,
+    return {'new': new, 'addCopies': add_copies, 'notFound': not_found, 'review': review, 'addIds': add_ids_rows, 'differ': differ,
             'maybe': maybe, 'links': new_links, 'entryApp': entry_app}
 
 
@@ -1388,7 +1420,8 @@ def main():
                    'booksInApp': len(app_books), 'mediaInApp': len(app_media),
                    'newBooks': len(cmp['new']), 'maybeBooks': len(cmp['maybe']), 'newMedia': len(new_media)},
         'newBooks': cmp['new'], 'newMedia': new_media, 'maybeAlreadyInApp': cmp['maybe'],
-        'bookCopiesToAdd': cmp['addCopies'], 'identifiersToAdd': cmp['addIds'], 'seasonsToAdd': add_seasons,
+        'bookCopiesToAdd': cmp['addCopies'], 'identifiersToAdd': cmp['addIds'],
+        'identifiersDiffer': cmp['differ'], 'seasonsToAdd': add_seasons,
         'booksNotOnServer': cmp['notFound'] if args.books else [],
         'mediaNotOnServer': media_missing if args.media else [],
         'duplicatesOnDisk': dups, 'needsALook': cmp['review'], 'problems': problems,
@@ -1459,6 +1492,8 @@ def render_text(r, have_books, have_media):
                 f + (f' ({idtxt(b["ids"][f])})' if b['ids'].get(f) else '') for f in b['add']))
     section('ISBN / ASIN to add by hand (the copy is in the app without it)', r['identifiersToAdd'],
             lambda b: f'{by(b)} [{b["format"]}]: {idtxt(b)}')
+    section('ISBN / ASIN that differ between the app and the server', r['identifiersDiffer'],
+            lambda b: f'{by(b)} [{b["format"]}]: {b["kind"].upper()} {b["app"]} in the app, {b["server"]} on the server')
     section('Seasons to add by hand', r['seasonsToAdd'],
             lambda m: f'{m["title"]}: seasons {compress(m["addSeasons"])}')
     if have_books:

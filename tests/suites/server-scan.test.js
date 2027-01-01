@@ -70,7 +70,7 @@ const REPORT = {
   }, [[DUNE, DESERT, GONE, PAPER], [HEAT, ALIEN]]);
   const open = async () => { await page.evaluate(() => openServerScan()); await page.waitForTimeout(400); };
   const text = sel => page.locator(sel).innerText().catch(() => '');
-  const rows = () => page.$$eval('#serverScanBody li[data-key]', ls => ls.map(l => l.dataset.key));
+  const rows = () => page.$$eval('#serverScanBody li[data-key]', ls => ls.map(l => l.dataset.key).filter(k => !/^(copies|ids|differ):/.test(k)));   // the lists of answers, not of fixes
   const row = key => page.locator(`#serverScanBody li[data-key="${key}"]`);
   const matches = () => remote['data/scan/matches.json'] ? JSON.parse(remote['data/scan/matches.json'].text) : null;
   const pick = async (key, button, q, hit) => {
@@ -106,6 +106,8 @@ const REPORT = {
 
   // On a phone every button shows its whole label and keeps its distance.
   const desktop = page.viewportSize();
+  // Every list open: what is folded has no dependable size (WebKit skips its layout).
+  await page.evaluate(() => document.querySelectorAll('#serverScanBody .ss-list').forEach(d => { d.open = true; }));
   for (const width of [320, 393]) {
     await page.setViewportSize({ width, height: 852 }); await page.waitForTimeout(100);
     const bad = await page.evaluate(() => {
@@ -185,6 +187,8 @@ const REPORT = {
   check('reopened, only the unanswered rows are left', J(left) === J(['new:klara and the sun', 'new:left hand of darkness (unabridged)', 'newMedia:arrival']), J(left));
   await page.getByRole('button', { name: 'Import all (2)' }).click(); await page.waitForTimeout(300);
   await row('newMedia:arrival').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
+  check('…a copy still to add is not "nothing to sort out"', await page.locator('#serverScanClear').count() === 0 && await page.locator('#ssAddCopies').count() === 1);
+  await page.evaluate(() => applyServerScanFix('copies')); await page.waitForTimeout(300);
   check('with everything sorted, it says so', /Nothing to sort out/.test(await text('#serverScanClear')));
   remote['data/scan/report.json'] = { sha: 'r2', text: J({ ...REPORT, scannedAt: '2027-01-01T03:30:00Z' }) };
   await page.evaluate(() => closeServerScan()); await open();
@@ -238,6 +242,48 @@ const REPORT = {
     J(M.notOnServer) === J({ [DESERT.id]: ['audio'] }) && J(M.notOnServerMedia) === J([ALIEN.id]) && !(await rows()).includes(dk), J(M));
   await row('new:solaris').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
   check('an imported book does not carry the server ids', await page.evaluate(() => { const b = books.find(x => x.title === 'Solaris'); return !!b && !('serverIds' in b); }));
+
+  // ── 13. Copies, ISBNs and ASINs: add, differ, undo ──────────────────
+  await page.evaluate(() => {
+    const mk = (id, title, copies) => normalizeBook({ id, title, author: 'A. Uthor', status: 'want', copies });
+    books = [...books, mk(501, 'Equal Rites', [{ format: 'ebook' }]), mk(502, 'Sourcery', [{ format: 'ebook', isbn: '111' }]),
+      mk(503, 'Eversion', [{ format: 'ebook' }]), mk(504, 'Diff One', [{ format: 'ebook', isbn: '9780804429573' }]), mk(505, 'Diff Two', [{ format: 'audio', asin: 'B000000001' }]),
+      mk(506, 'Diff Ten', [{ format: 'ebook', isbn: '0441569595' }])];
+    save();
+  });
+  const diff = (id, format, kind, app, server) => ({ id, title: 't', author: 'a', format, kind, app, server });
+  remote['data/scan/report.json'] = { sha: 'r4', text: J({ scannedAt: '2027-01-03T03:30:00Z', scannedBooks: [],
+    bookCopiesToAdd: [{ id: 501, title: 'Equal Rites', add: ['audio'], ids: { audio: { asin: 'B00EQUAL01' } }, narrator: 'Indira Varma', files: ['audiobooks/x'] }, { id: 502, title: 'Sourcery', add: ['audio'], ids: {}, files: [] },
+      { id: 999, title: 'Gone since', add: ['audio'], ids: {}, files: [] }],
+    identifiersToAdd: [{ id: 503, title: 'Eversion', format: 'ebook', isbn: '9780316462822' }, { id: 502, title: 'Sourcery', format: 'ebook', isbn: '9999999999999' }],
+    identifiersDiffer: [diff(504, 'ebook', 'isbn', '9780804429573', '9780441013593'), diff(505, 'audio', 'asin', 'B000000001', 'B000000002'), diff(506, 'ebook', 'isbn', '0441569595', '9780441569595')] }) };
+  await page.evaluate(() => closeServerScan()); await open();
+  const copiesOf = id => page.evaluate(id => books.find(b => b.id === id).copies, id);
+  const count = id => page.locator(`#${id} li[data-key]`).count();
+  check('rows are checked against the library: a book since deleted, a number since filled and an equal ISBN-10 are not listed',
+    J([await count('ssAddCopies'), await count('ssAddIds'), await count('ssDiffIds')]) === J([2, 1, 2]), await text('#serverScanBody'));
+  for (const id of ['ssAddCopies', 'ssAddIds', 'ssDiffIds']) await page.locator(`#${id} > summary`).click();
+  await row('copies:501:audio').getByRole('button', { name: 'Add', exact: true }).click();
+  let c501 = await copiesOf(501);
+  check('Add records the copy with its ASIN and narrator, beside the one there', c501.length === 2 && c501[0].format === 'ebook' &&
+    c501[1].format === 'audio' && c501[1].asin === 'B00EQUAL01' && c501[1].narrator === 'Indira Varma' && !!c501[1].id, J(c501));
+  check('…its row goes, and the list stays open', await count('ssAddCopies') === 1 && await page.locator('#ssAddCopies').evaluate(d => d.open));
+  await page.locator('#serverScanNote').getByRole('button', { name: 'Undo' }).click();
+  check('Undo takes the copy back out, and the row returns', (await copiesOf(501)).length === 1 && await count('ssAddCopies') === 2);
+  await page.getByRole('button', { name: 'Add all (2)' }).click();
+  check('Add all adds every copy', (await copiesOf(501)).length === 2 && (await copiesOf(502)).length === 2 && await count('ssAddCopies') === 0);
+  await page.locator('#serverScanNote').getByRole('button', { name: 'Undo' }).click();
+  check('…and one Undo takes them all back', (await copiesOf(501)).length === 1 && (await copiesOf(502)).length === 1);
+  await row('ids:503:ebook').getByRole('button', { name: 'Add', exact: true }).click();
+  check('an ISBN is added to the copy it belongs to', J((await copiesOf(503)).map(c => c.isbn)) === J(['9780316462822']) && await count('ssAddIds') === 0);
+  check('a difference shows both numbers', /Yours: 9780804429573\s+Server: 9780441013593/.test(await row('differ:504:ebook:isbn:9780441013593').innerText()));
+  await row('differ:504:ebook:isbn:9780441013593').getByRole('button', { name: 'Use server’s' }).click();
+  check('"Use server\'s" replaces the number', (await copiesOf(504))[0].isbn === '9780441013593' && await count('ssDiffIds') === 1);
+  await row('differ:505:audio:asin:B000000002').getByRole('button', { name: 'Keep mine' }).click(); await page.waitForTimeout(400);
+  check('"Keep mine" changes nothing and is saved for later scans', (await copiesOf(505))[0].asin === 'B000000001' &&
+    J(matches().keepIds) === J({ 505: ['asin:B000000002'] }) && await count('ssDiffIds') === 0, J(matches()));
+  await page.waitForTimeout(900);
+  check('the changes sync', /9780441013593/.test(remote['data/books.json'].text));
 
   await page.keyboard.press('Escape');
   check('Escape closes it', !(await page.evaluate(() => document.getElementById('serverScanModal').classList.contains('open'))));

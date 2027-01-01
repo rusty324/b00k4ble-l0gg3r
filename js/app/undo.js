@@ -58,5 +58,5 @@ function undoLast() {
   UNDO_SAVE[u.kind]();
   if (typeof renderPage === 'function') renderPage();
   const n = u.removed.length;
-  flashBanner(`Undone: ${u.label.charAt(0).toLowerCase()}${u.label.slice(1)}${n > 1 || u.revert.length ? ` (${n} restored)` : ''}.`, canUndo());
+  flashBanner(`Undone: ${u.label.charAt(0).toLowerCase()}${u.label.slice(1)}${n > 1 || (n && u.revert.length) ? ` (${n} restored)` : ''}.`, canUndo());
 }
