@@ -32,7 +32,7 @@ const J = JSON.stringify;
   check("a book whose title is only its author's name is not offered as new, and is flagged",
     !NB['Thomas Cleary'] && r['report.json'].needsALook.some(x => x.title === 'Thomas Cleary' && /only the author's name/.test(x.why)), J(r['report.json'].needsALook));
   check('the report lists every title the scan found, for the app to search',
-    r['report.json'].scannedBooks.length === r['report.json'].counts.booksOnServer && r['report.json'].scannedBooks.some(b => b.title === 'Dune' && b.author === 'Frank Herbert') &&
+    r['report.json'].scannedBooks.length >= r['report.json'].counts.booksOnServer && r['report.json'].scannedBooks.some(b => b.title === 'Dune' && b.author === 'Frank Herbert') &&
     r['report.json'].scannedMedia.length === r['report.json'].counts.filmsAndShowsOnServer, J(r['report.json'].counts));
   check('a Calibre book keeps its series number, year and ISBN, as an ebook copy',
     NB['The Way of Kings'].series === 'The Stormlight Archive #1' && NB['The Way of Kings'].year === '2010' &&
@@ -110,7 +110,7 @@ const J = JSON.stringify;
   check('the nightly script runs three nights without error', J(N.status) === J([0, 0, 0]), N.err);
   check('…commits the results into mediaLibrarySaveData/scan/ on main, beside the app\'s files',
     J(N.tree) === J(['mediaLibrarySaveData/books.json', 'mediaLibrarySaveData/media.json',
-      'mediaLibrarySaveData/scan/matches.json', 'mediaLibrarySaveData/scan/maybe-books.json', 'mediaLibrarySaveData/scan/new-books.json',
+      'mediaLibrarySaveData/scan/links.json', 'mediaLibrarySaveData/scan/matches.json', 'mediaLibrarySaveData/scan/maybe-books.json', 'mediaLibrarySaveData/scan/new-books.json',
       'mediaLibrarySaveData/scan/new-media.json', 'mediaLibrarySaveData/scan/report.json', 'mediaLibrarySaveData/scan/report.txt',
       'mediaLibrarySaveData/wishlist.json']), J(N.tree));
   check('…bringing matches.json over from the old scan-reports branch, and using it',
@@ -121,6 +121,27 @@ const J = JSON.stringify;
   check('…when the app pushes during a scan, replays its commit on top and pushes again, losing nothing of the app\'s',
     N.raced === true && N.app_files_kept === true, J(N));
   check('…and its commits touch nothing outside scan/', N.scan_touched_only_scan === true);
+
+  // ── Titles, formats and server ids (a second, smaller server) ─────
+  const M = r.match, miss = x => Object.fromEntries((x.booksNotOnServer || []).map(b => [b.id, b]));
+  const m1 = miss(M);
+  check('missing: only what is, each by format', J(Object.entries(m1).map(([id, b]) => [+id, b.missing])) ===
+    J([[3, ['ebook']], [4, ['ebook']], [5, ['audio']], [11, ['ebook']], [12, ['audio', 'ebook']]]), J(M.err || Object.values(m1)));
+  check('"Halo: First Strike" and "Halo: Ghosts of Onyx" are two books, not one twice', M.duplicatesOnDisk.length === 0, J(M.duplicatesOnDisk));
+  check('"Thrawn: Treason" is not "Thrawn", nor maybe', !M.maybeAlreadyInApp.length && M.newBooks.some(b => b.title === 'Thrawn: Treason'), J(M.maybeAlreadyInApp));
+  check('a book found in one format says so', J(m1[5].found) === J({ ebook: ['Chaos Rising'] }), J(m1[5]));
+  check('a near title by the author is suggested, by its server id',
+    J(m1[11].suggest) === J([M.scannedBooks.find(b => /Longbourne/.test(b.title)).serverId]) && !m1[3].suggest, J([m1[11], m1[3]]));
+  check("Audiobookshelf's database names an audiobook's folder: title, ASIN and item id",
+    M.scannedBooks.some(b => b.serverId === 'abs:item-dune' && b.title === 'Dune' && b.inApp === 10) &&
+    M.identifiersToAdd.some(x => x.id === 10 && x.asin === 'B002V1OF70'), J(M.scannedBooks));
+  check("a Calibre entry's server id is its uuid", R.scannedBooks.some(b => b.serverId === 'calibre:uuid-1'));
+  check('import files carry no server ids', !/serverIds/.test(M.imports) && M.newBooks.every(b => b.serverIds.length));
+  check('a book renamed in the app is still found, by the match links.json kept',
+    M.links['abs:item-dune'] === 10 && !miss(r.match_renamed)[10], J(r.match_renamed.booksNotOnServer));
+  const m3 = miss(r.match_answered);
+  check('answers by server id and "notOnServer" settle those formats for good', !m3[3] && !m3[12] && !!m3[4], J(m3));
+  check('an ISBN-10 compares as its ISBN-13', J(r.isbn) === J(['9780441569595', '9780804429573']), J(r.isbn));
 
   // ── 2. Importing the results into the app ─────────────────────────
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mscan-'));

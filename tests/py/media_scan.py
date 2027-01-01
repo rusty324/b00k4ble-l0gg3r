@@ -34,7 +34,7 @@ touch('ebooks/.config/calibre/global.py')
 cal = root / 'ebooks' / 'Calibre Library'; cal.mkdir(parents=True)
 db = sqlite3.connect(cal / 'metadata.db')
 db.executescript('''
-CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, timestamp TEXT, pubdate TEXT, series_index REAL, path TEXT);
+CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, timestamp TEXT, pubdate TEXT, series_index REAL, path TEXT, uuid TEXT);
 CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
 CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
@@ -43,7 +43,7 @@ CREATE TABLE ratings (id INTEGER PRIMARY KEY, rating INTEGER);
 CREATE TABLE books_ratings_link (id INTEGER PRIMARY KEY, book INTEGER, rating INTEGER);
 CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, name TEXT);
 CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
-INSERT INTO books VALUES
+INSERT INTO books (id, title, timestamp, pubdate, series_index, path) VALUES
   (1, 'Dune', '2024', '1965-08-01', 1, 'Frank Herbert/Dune (1)'),
   (2, 'Neuromancer', '2024', '0101-01-01', 1, 'William Gibson/Neuromancer (2)'),
   (3, 'The Way of Kings', '2024', '2010-08-31', 1, 'Brandon Sanderson/The Way of Kings (3)'),
@@ -56,6 +56,7 @@ INSERT INTO books VALUES
   (10, 'The Darkness Compendium, Volume 2', '2024', '2019-01-01', 1, 'PH/D (10)'),
   (11, 'Dune Messiah', '2024', '1969-01-01', 1, 'Frank Herbert/Dune Messiah (11)'),
   (12, 'Thrawn Ascendancy I: Chaos Rising', '2024', '2020-01-01', 1, 'TZ/C (12)');
+UPDATE books SET uuid = 'uuid-' || id;
 INSERT INTO authors VALUES (1, 'Frank Herbert'), (2, 'William Gibson'), (3, 'Brandon Sanderson'), (4, 'X'), (5, 'ONE'),
                            (6, 'Ben Blacker'), (7, 'Terry Brooks'), (8, 'Phil Hester'), (9, 'Timothy Zahn');
 INSERT INTO books_authors_link VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 1), (5, 5, 4), (6, 6, 5), (7, 7, 5),
@@ -103,6 +104,18 @@ for item, meta in (('li_art', {'title': 'Artemis', 'authors': ['Andy Weir'], 'na
                    ('li_adams', {'title': 'Mark Adams', 'authors': ['Mark Adams'], 'asin': 'B004XYZ123'})):
     (absmeta / 'items' / item).mkdir(parents=True)
     (absmeta / 'items' / item / 'metadata.json').write_text(json.dumps(meta))
+
+# Audiobookshelf's database, beside that folder: which item each folder is.
+def abs_db(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    d = sqlite3.connect(path)
+    d.executescript("""CREATE TABLE libraryItems (id TEXT, path TEXT, relPath TEXT, mediaId TEXT, mediaType TEXT, authorNamesFirstLast TEXT);
+                       CREATE TABLE books (id TEXT, title TEXT, isbn TEXT, asin TEXT, narrators TEXT);""")
+    for i, (item, rel, title, author, isbn, asin, narr) in enumerate(rows):
+        d.execute('INSERT INTO libraryItems VALUES (?,?,?,?,?,?)', (item, '/audiobooks/' + rel, rel, f'b{i}', 'book', author))
+        d.execute('INSERT INTO books VALUES (?,?,?,?,?)', (f'b{i}', title, isbn, asin, json.dumps(narr)))
+    d.commit(); d.close()
+
 
 # ── movies/ and shows/ ──
 touch('movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999).mkv')
@@ -283,5 +296,56 @@ out['nightly'] = {
     'artemis_gone': 'Artemis' not in git('show', 'main:mediaLibrarySaveData/scan/new-books.json', cwd=remote).stdout,
     'answer_used': 'Star Wars From a Certain Point of View' not in git('show', 'main:mediaLibrarySaveData/scan/maybe-books.json', cwd=remote).stdout,
 }
+
+# ── The matcher on its own: series-prefixed titles, formats, server ids ──
+m2 = tmp / 'm2'
+def touch2(rel):
+    p = m2 / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b'x')
+for t in ('Eric Nylund/Eric Nylund - Halo: First Strike', 'Eric Nylund/Eric Nylund - Halo: Ghosts of Onyx',
+          'Timothy Zahn/Timothy Zahn - Thrawn: Treason', 'Timothy Zahn/Timothy Zahn - Chaos Rising',
+          'Ben Aaronovitch/Ben Aaronovitch - Whispers Underground', 'Pat Writer/Pat Writer - Star Wars™ Ships',
+          'Ann Leckie/Ann Leckie - Ancillary Justice', 'Andy Weir/Andy Weir - Artemis', 'Jo Baker/Jo Baker - Longbourne House'):
+    touch2(f'ebooks/{t}.epub')
+for t in ('Ann Leckie/Ancillary Justice', 'Frank Herbert/dune_unabr_disc', 'Martha Wells/All Systems Red'):
+    touch2(f'audiobooks/{t}/a.mp3')
+both = [{'format': 'ebook'}, {'format': 'audio'}]
+books3 = [
+    {'id': 1, 'title': 'Halo: First Strike', 'author': 'Eric Nylund', 'copies': both[:1]},
+    {'id': 2, 'title': 'Halo: Ghosts of Onyx', 'author': 'Eric Nylund', 'copies': both[:1]},
+    {'id': 3, 'title': 'Halo: The Fall of Reach', 'author': 'Eric Nylund', 'copies': both[:1]},   # not there
+    {'id': 4, 'title': 'Thrawn', 'author': 'Timothy Zahn', 'series': 'Thrawn #1', 'copies': both[:1]},   # not there
+    {'id': 5, 'title': 'Thrawn Ascendancy I: Chaos Rising', 'author': 'Timothy Zahn', 'copies': both},   # ebook only
+    {'id': 6, 'title': 'Whispers Under Ground', 'author': 'Ben Aaronovitch', 'copies': both[:1]},
+    {'id': 7, 'title': 'Star Wars Ships', 'author': 'Lee Other, Pat Writer - introduction', 'copies': both[:1]},
+    # One book held as two records, one per format
+    {'id': 8, 'title': 'Ancillary Justice', 'author': 'Ann Leckie', 'copies': both[:1]},
+    {'id': 9, 'title': 'Ancillary Justice', 'author': 'Ann Leckie', 'copies': both[1:]},
+    {'id': 10, 'title': 'Dune', 'author': 'Frank Herbert', 'copies': both[1:]},
+    {'id': 11, 'title': 'Longbourn', 'author': 'Jo Baker', 'copies': both[:1]},
+    {'id': 12, 'title': 'Murderbot One', 'author': 'Martha Wells', 'copies': both},
+]
+abs2 = tmp / 'abs2' / 'metadata'; abs2.mkdir(parents=True)
+abs_db(tmp / 'abs2' / 'config' / 'absdatabase.sqlite',
+       [('item-dune', 'Frank Herbert/dune_unabr_disc', 'Dune', 'Frank Herbert', '', 'B002V1OF70', ['Scott Brick']),
+        ('item-msr', 'Martha Wells/All Systems Red', 'All Systems Red', 'Martha Wells', '', '', [])])
+
+def scan2(bks, answers=None):
+    o = tmp / 'out2'; o.mkdir(exist_ok=True)
+    (tmp / 'books3.json').write_text(json.dumps(bks))
+    (o / 'matches.json').write_text(json.dumps(answers or {}))
+    q = subprocess.run([sys.executable, '-B', str(REPO / 'scan_media.py'), '--root', str(m2), '--abs-metadata', str(abs2),
+                        '--books', str(tmp / 'books3.json'), '--out', str(o)], capture_output=True, text=True, cwd=tmp)
+    rep = json.loads((o / 'report.json').read_text()) if q.returncode == 0 else {'err': q.stderr[-800:]}
+    return {**rep, 'links': json.loads((o / 'links.json').read_text()) if q.returncode == 0 else {},
+            'imports': (o / 'new-books.json').read_text() if q.returncode == 0 else ''}
+
+out['match'] = scan2(books3)
+# Renamed in the app since: still found, by the server's id.
+renamed = [{**b, 'title': 'Arrakis, a story'} if b['id'] == 10 else b for b in books3]
+out['match_renamed'] = scan2(renamed)
+msr = next(b['serverId'] for b in out['match']['scannedBooks'] if b['title'] == 'All Systems Red') if 'scannedBooks' in out['match'] else ''
+out['match_answered'] = scan2(books3, {'same': {msr: 12}, 'notOnServer': {'3': ['ebook'], '12': ['ebook']}})
+out['isbn'] = subprocess.run([sys.executable, '-B', '-c', 'import scan_media as s; print(s.isbn13("0441569595"), s.isbn13("080442957X"))'],
+                             capture_output=True, text=True, cwd=REPO).stdout.split()
 
 print(json.dumps(out))

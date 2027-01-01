@@ -6,7 +6,7 @@
 #
 # <data repo clone> is a clone of the private data repo, on main. The app's
 # files in it are only read; the results go to <library folder>/scan/
-# (new-books.json, maybe-books.json, new-media.json, report.json, report.txt),
+# (new-books.json, maybe-books.json, new-media.json, links.json, report.json, report.txt),
 # a folder nothing else writes, so the app and this script never edit the same
 # file. matches.json in that folder holds your answers about close matches:
 # edit it on GitHub, and the next run reads it.

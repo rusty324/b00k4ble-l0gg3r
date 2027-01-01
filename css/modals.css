@@ -664,6 +664,7 @@ img.vol-row-tile { object-fit: cover; }
 .order-actions { flex-wrap: wrap; }
 
 /* Server scan (js/app/server-scan.js) */
+#serverScanBody .dupes-intro code { overflow-wrap: anywhere; }
 .ss-list { margin: 1rem 0; }
 .ss-list > p { margin: 0.5rem 0 0; }
 .ss-all { display: flex; }

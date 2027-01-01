@@ -9,7 +9,12 @@
 // records only, never a change to an existing one). Where the scan's
 // matching got it wrong, an answer ("already in the library as …", "not
 // the same book", "on the server as …") is written to scan/matches.json,
-// which the next scan reads. That file has two writers: this view, and you
+// which the next scan reads. An answer names the server's entry by its own
+// id (Calibre's uuid, Audiobookshelf's item id) when the report gives one,
+// so an ebook and an audiobook of one title are told apart; an older report
+// has only titles. A book is looked for per format: its ebook can be found
+// and its audiobook missing. "Not on the server" is an answer too, kept
+// across scans and devices. That file has two writers: this view, and you
 // by hand on GitHub. So every answer re-reads it and merges into what is
 // there, and retries when someone else wrote it in between.
 //
@@ -95,6 +100,35 @@ function ssBookLine(r) {
   return `${esc(r.title)}${who}${held.length ? ` <span class="muted ss-note">· ${esc([...new Set(held)].join(', '))}</span>` : ''}`;
 }
 
+const SS_FORMAT = { ebook: 'ebook', audio: 'audiobook' };
+const ssFormats = fmts => fmts.map(f => SS_FORMAT[f] || f).join(' and ');
+
+// The formats of a missing book still without an answer on this device. An
+// older report says only what it is recorded as.
+const ssMissing = (item, hidden) => {
+  const fmts = item.rec.missing || item.rec.recordedAs || [];
+  return hidden ? fmts.filter(f => !hidden.has(`${item.key}|${f}`)) : fmts;
+};
+
+function ssMissingLine(item, hidden) {
+  const r = item.rec;
+  const who = r.author ? ` <span class="muted">— ${esc(r.author)}</span>` : '';
+  const got = Object.keys(r.found || {});
+  const fmts = ssMissing(item, hidden);
+  const as = got.map(f => `${SS_FORMAT[f] || f} found${r.found[f][0] && r.found[f][0] !== r.title ? ` as “${r.found[f][0]}”` : ''}`).join(', ');
+  return `${esc(r.title)}${who}<br><span class="muted ss-note">${fmts.length ? `No ${esc(fmts.map(f => SS_FORMAT[f] || f).join(' or '))} found` : 'Not found'}${as ? ` · ${esc(as)}` : ''}</span>`;
+}
+
+// The scan's guesses at what the server calls this book, a tap each.
+function ssSuggestHtml(item, hidden, disabled) {
+  const need = ssMissing(item, hidden);
+  const all = _serverScan.report.scannedBooks || [];
+  const near = (item.rec.suggest || []).map(id => all.find(x => x && x.serverId === id))
+    .filter(x => x && !hidden.has(`entry:${x.serverId}`) && (x.formats || []).some(f => need.includes(f)));
+  return near.length ? `<div class="ss-pick"><span class="muted ss-note">Is it one of these?</span><div class="ss-hits">${near.map(x =>
+    `<button type="button" class="btn btn-sm" onclick="chooseServerScan({entry:${esc(JSON.stringify(x.serverId))}}, ${esc(JSON.stringify(item.key))})"${disabled}>${esc(x.title)} <span class="muted">— ${esc([x.author, ssFormats(x.formats || [])].filter(Boolean).join(' · '))}</span></button>`).join('')}</div></div>` : '';
+}
+
 function ssMediaLine(r) {
   const kind = r.type === 'tv' ? 'show' : 'film';
   const seasons = (r.copies || []).flatMap(c => c.seasons || []);
@@ -129,9 +163,9 @@ function paintServerScan() {
   const btn = (label, call, cls = '') => `<button type="button" class="btn btn-sm ${cls}" onclick="${call}"${busy}>${label}</button>`;
   const q = s => esc(JSON.stringify(s));   // a key, safe inside an onclick="…"
 
-  const row = (item, line, actions) => {
+  const row = (item, line, actions, more = '') => {
     const picking = st.pick && st.pick.key === item.key;
-    return `<li data-key="${esc(item.key)}"><div class="ss-row"><span class="ss-name">${line}</span>${actions}</div>${picking ? ssPickerHtml(item) : ''}</li>`;
+    return `<li data-key="${esc(item.key)}"><div class="ss-row"><span class="ss-name">${line}</span>${actions}</div>${picking ? ssPickerHtml(item) : more}</li>`;
   };
   // Every list starts open; one you fold stays folded through repaints.
   const folded = new Set([...body.querySelectorAll('details.ss-list[id]')].filter(d => !d.open).map(d => d.id));
@@ -140,7 +174,11 @@ function paintServerScan() {
       ${intro ? `<p class="muted ss-note">${intro}</p>` : ''}${extra || ''}<ul>${items.map(html).join('')}</ul></details>` : '';
 
   const newBooks = of('new'), maybe = of('maybe'), newMedia = of('newMedia');
-  const missBooks = of('missingBook'), missMedia = of('missingMedia');
+  const missing = of('missingBook'), missMedia = of('missingMedia');
+  const missBooks = missing.filter(i => !i.rec.found), halfBooks = missing.filter(i => i.rec.found);
+  const missRow = i => row(i, ssMissingLine(i, hidden),
+    btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Not on the server', `elsewhereServerScan(${q(i.key)})`),
+    ssSuggestHtml(i, hidden, busy));
 
   const sections = [
     list('ssNew', 'New books on the server', newBooks, i => row(i, ssBookLine(i.rec),
@@ -155,11 +193,12 @@ function paintServerScan() {
     list('ssNewMedia', 'New films and shows on the server', newMedia, i => row(i, ssMediaLine(i.rec),
       btn('Import', `importServerScan([${q(i.key)}])`, 'btn-primary') + btn('Already in library…', `pickServerScan(${q(i.key)})`)),
     '', newMedia.length > 1 ? `<p class="ss-all">${btn(`Import all (${newMedia.length.toLocaleString()})`, 'importServerScan(null, \'newMedia\')', 'btn-primary')}</p>` : ''),
-    list('ssMissBooks', 'In your library, not found on the server', missBooks, i => row(i, ssBookLine(i.rec),
-      btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Hide', `dismissServerScan(${q(i.key)})`)),
-    'Ebooks and audiobooks in your library the scan did not find. If one is on the server under another name, pick it.'),
+    list('ssMissBooks', 'In your library, not found on the server', missBooks, missRow,
+    'Ebooks and audiobooks in your library the scan did not find. If one is on the server under another name, pick it. If you hold it elsewhere (Kindle, Audible), “Not on the server” stops later scans listing it.'),
+    list('ssHalfBooks', 'One format found, another not', halfBooks, missRow,
+      'Your library has these as an ebook and an audiobook, and the scan found only one of them.'),
     list('ssMissMedia', 'Films and shows not found on the server', missMedia, i => row(i, ssMediaLine(i.rec),
-      btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Hide', `dismissServerScan(${q(i.key)})`))),
+      btn('On the server as…', `pickServerScan(${q(i.key)})`) + btn('Not on the server', `elsewhereServerScan(${q(i.key)})`))),
   ].join('');
 
   const fixes = [
@@ -195,6 +234,14 @@ function ssPickPool(item) {
   }
   // Every title on the server, when the report lists them (scanner from
   // 2026-12-31 on), else only the ones the scan could not match.
+  if (item.kind === 'missingBook' && (st.report.scannedBooks || []).some(x => x && x.serverId)) {
+    // By server id: entries in a format it is missing first, and of those the ones matched to no book.
+    const need = ssMissing(item, hidden);
+    const rank = x => ((x.formats || []).some(f => need.includes(f)) ? 0 : 2) + (x.inApp != null ? 1 : 0);
+    return st.report.scannedBooks.filter(x => x && x.title && x.serverId && !hidden.has(`entry:${x.serverId}`))
+      .map((x, i) => [rank(x), i, { entry: x.serverId, title: x.title, sub: [x.author, ssFormats(x.formats || [])].filter(Boolean).join(' · ') }])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  }
   const wanted = item.kind === 'missingBook' ? ['new', 'maybe'] : ['newMedia'];
   const unmatched = st.items.filter(i => wanted.includes(i.kind) && !hidden.has(i.key))
     .map(i => ({ key: i.key, title: i.rec.title, sub: i.kind === 'newMedia' ? String(i.rec.year || '') : (i.rec.author || '') }));
@@ -225,7 +272,7 @@ function paintServerScanHits() {
   const pool = ssPickPool(item);
   const hits = (words.length ? pool.filter(p => words.every(w => `${p.title} ${p.sub}`.toLowerCase().includes(w))) : pool).slice(0, 8);
   box.innerHTML = hits.length ? hits.map(p => {
-    const arg = p.key != null ? `{key:${esc(JSON.stringify(p.key))}}`
+    const arg = p.entry != null ? `{entry:${esc(JSON.stringify(p.entry))}}` : p.key != null ? `{key:${esc(JSON.stringify(p.key))}}`
       : p.scanned != null ? `{scanned:${esc(JSON.stringify(p.scanned))}}` : `{id:${esc(JSON.stringify(p.id))}}`;
     return `<button type="button" class="btn btn-sm" onclick="chooseServerScan(${arg})">${esc(p.title)}${p.sub ? ` <span class="muted">— ${esc(p.sub)}</span>` : ''}</button>`;
   }).join('') : `<span class="muted ss-note">${pool.length ? 'No match.' : 'Nothing to pick from.'}</span>`;
@@ -256,7 +303,8 @@ async function writeServerScanMatches(change, message) {
       if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('scan/matches.json is not a JSON object; fix it on GitHub first');
     }
     for (const k of ['same', 'sameMedia']) if (!doc[k] || typeof doc[k] !== 'object' || Array.isArray(doc[k])) doc[k] = {};
-    if (!Array.isArray(doc.different)) doc.different = [];
+    for (const k of ['different', 'notOnServerMedia']) if (!Array.isArray(doc[k])) doc[k] = [];
+    if (!doc.notOnServer || typeof doc.notOnServer !== 'object' || Array.isArray(doc.notOnServer)) doc.notOnServer = {};
     change(doc);
     try {
       await bridge.put('matches.json', JSON.stringify(doc, null, 2) + '\n', f ? f.sha : null, message);
@@ -274,6 +322,12 @@ const ssSameKey = (doc, title) => {
   for (const map of [doc.same, doc.sameMedia]) for (const k of Object.keys(map)) if (k.toLowerCase() === title.toLowerCase() && k !== title) delete map[k];
   doc.different = doc.different.filter(t => String(t).toLowerCase() !== title.toLowerCase());
 };
+
+// A scanned book's names in an answer: the server's ids for it, or from an
+// older scanner its title. An answer by id leaves no other for the same entry.
+const ssNames = rec => (rec.serverIds && rec.serverIds.length ? rec.serverIds : [rec.title]);
+const ssSame = (doc, rec, id) => { ssSameKey(doc, rec.title); for (const n of ssNames(rec)) { ssSameKey(doc, n); doc.same[n] = id; } };
+const ssDifferent = (doc, rec) => { ssSameKey(doc, rec.title); delete doc.same[rec.title]; for (const n of ssNames(rec)) { ssSameKey(doc, n); delete doc.same[n]; doc.different.push(n); } };
 
 async function ssAnswer(change, message, hideKeys, note, after) {
   const st = _serverScan;
@@ -297,27 +351,47 @@ function answerServerScan(key, answer, andImport) {
   if (!item || st.busy) return;
   const title = item.rec.title;
   if (answer === 'same') {
-    return ssAnswer(doc => { ssSameKey(doc, title); doc.same[title] = item.inApp.id != null ? item.inApp.id : item.inApp.title; },
+    return ssAnswer(doc => ssSame(doc, item.rec, item.inApp.id != null ? item.inApp.id : item.inApp.title),
       `Scan answer: "${title}" is "${item.inApp.title}"`, [key], `Saved: “${title}” is your “${item.inApp.title}”.`);
   }
-  return ssAnswer(doc => { ssSameKey(doc, title); delete doc.same[title]; doc.different.push(title); },
+  return ssAnswer(doc => ssDifferent(doc, item.rec),
     `Scan answer: "${title}" is a different book`, [key],
     andImport ? `Saved, and “${title}” imported as a new book.` : `Saved: “${title}” is a different book; the next scan lists it as new.`,
     andImport ? () => ssImportRecords([item]) : null);
 }
 
 // A pick from the picker: a library record ({id}) for a scanned row, or a
-// scanned row ({key}) for a missing one.
-function chooseServerScan(choice) {
+// scanned row ({key}), title ({scanned}) or server entry ({entry}) for a
+// missing one. key: the row, when it is not the one being searched for.
+function chooseServerScan(choice, key) {
   const st = _serverScan;
-  const item = st && st.pick && st.items.find(i => i.key === st.pick.key);
+  const from = key || (st && st.pick && st.pick.key);
+  const item = st && from && st.items.find(i => i.key === from);
   if (!item || st.busy) return;
+  if (choice.entry != null) {
+    const x = (st.report.scannedBooks || []).find(e => e && e.serverId === choice.entry);
+    if (!x) return;
+    // Only the formats this entry is are settled; the row stays for the rest.
+    const open = ssMissing(item, serverScanHidden(st.report));
+    const got = open.filter(f => (x.formats || []).includes(f));
+    const rest = open.filter(f => !got.includes(f));
+    const hide = [`entry:${x.serverId}`, ...got.map(f => `${item.key}|${f}`), ...(rest.length ? [] : [item.key])];
+    // Its own "new" or "maybe" row goes too, once every entry of it is answered.
+    const hidden = serverScanHidden(st.report);
+    for (const i of st.items) {
+      const ids = (i.kind === 'new' || i.kind === 'maybe') && i.rec.serverIds;
+      if (ids && ids.includes(x.serverId) && ids.every(id => id === x.serverId || hidden.has(`entry:${id}`))) hide.push(i.key);
+    }
+    return ssAnswer(doc => ssSame(doc, { title: x.title, serverIds: [x.serverId] }, item.rec.id),
+      `Scan answer: "${x.title}" is "${item.rec.title}"`, hide,
+      `Saved: your “${item.rec.title}” is “${x.title}” on the server.${rest.length ? ` Its ${ssFormats(rest)} is still not found.` : ''}`);
+  }
   if (choice.id != null) {
     const media = item.kind === 'newMedia';
     const rec = (media ? mediaLibrary : books).find(x => String(x.id) === String(choice.id));
     if (!rec) return;
     const title = item.rec.title;
-    return ssAnswer(doc => { ssSameKey(doc, title); (media ? doc.sameMedia : doc.same)[title] = rec.id; },
+    return ssAnswer(doc => { if (media) { ssSameKey(doc, title); doc.sameMedia[title] = rec.id; } else ssSame(doc, item.rec, rec.id); },
       `Scan answer: "${title}" is "${rec.title}"`, [item.key], `Saved: “${title}” is your “${rec.title}”.`);
   }
   // A scanned row, or any title the server has (one the scan matched to
@@ -330,11 +404,20 @@ function chooseServerScan(choice) {
     `Scan answer: "${title}" is "${item.rec.title}"`, scanned ? [item.key, scanned.key] : [item.key], `Saved: your “${item.rec.title}” is “${title}” on the server.`);
 }
 
-function dismissServerScan(key) {
-  if (!_serverScan) return;
-  hideServerScanItems([key]);
-  _serverScan.pick = null;
-  paintServerScan();
+// "Not on the server": held elsewhere, so no later scan lists it.
+function elsewhereServerScan(key) {
+  const st = _serverScan;
+  const item = st && st.items.find(i => i.key === key);
+  if (!item || st.busy) return;
+  const id = String(item.rec.id);
+  if (item.kind === 'missingMedia') {
+    return ssAnswer(doc => { if (!doc.notOnServerMedia.some(x => String(x) === id)) doc.notOnServerMedia.push(item.rec.id); },
+      `Scan answer: "${item.rec.title}" is not on the server`, [key], `Saved: “${item.rec.title}” is not on the server, and won't be listed again.`);
+  }
+  const fmts = ssMissing(item, serverScanHidden(st.report));
+  return ssAnswer(doc => { const was = Array.isArray(doc.notOnServer[id]) ? doc.notOnServer[id] : []; doc.notOnServer[id] = [...new Set([...was, ...fmts])]; },
+    `Scan answer: the ${ssFormats(fmts)} of "${item.rec.title}" is not on the server`, [key],
+    `Saved: the ${ssFormats(fmts)} of “${item.rec.title}” is not on the server, and won't be listed again.`);
 }
 
 // ─── import ────────────────────────────────────────────────────────────
@@ -346,7 +429,7 @@ function ssImportRecords(items) {
   let added = 0;
   if (bookItems.length) {
     const have = new Set(books.map(b => b.id));
-    const fresh = bookItems.map(i => reviveIfDeleted('books', normalizeBook({ ...i.rec }))).filter(b => !have.has(b.id));
+    const fresh = bookItems.map(({ rec: { serverIds, ...rec } }) => reviveIfDeleted('books', normalizeBook(rec))).filter(b => !have.has(b.id));
     if (fresh.length) { books = [...books, ...fresh]; save(); added += fresh.length; }
   }
   if (mediaItems.length) {
