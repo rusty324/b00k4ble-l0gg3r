@@ -205,6 +205,40 @@ const REPORT = {
   check('a matches.json that is not an object is left alone, and the reason shown',
     remote['data/scan/matches.json'].text === '["not", "an object"]' && /not a JSON object/.test(await text('#serverScanNote')), await text('#serverScanNote'));
 
+  // ── 12. A newer scanner: formats, server ids, suggestions ───────────
+  delete remote['data/scan/matches.json'];
+  await page.evaluate(() => { const b = books.find(x => x.title === 'The Left Hand of Darkness'); b.copies.push({ id: 'c9', format: 'ebook' }); });
+  const entry = (serverId, title, author, formats, inApp) => ({ serverId, title, author, formats, ...(inApp ? { inApp } : {}) });
+  remote['data/scan/report.json'] = { sha: 'r3', text: J({ ...REPORT, scannedAt: '2027-01-02T03:30:00Z', mediaNotOnServer: REPORT.mediaNotOnServer.slice(0, 1),
+    maybeAlreadyInApp: [], newMedia: [], newBooks: [{ ...rec(9104, 'Lefthand Darkness', 'Le Guin', 'audio'), serverIds: ['abs:lh'] }, { ...rec(9105, 'Solaris', 'Lem', 'ebook'), serverIds: ['calibre:sol'] }],
+    booksNotOnServer: [{ id: GONE.id, title: GONE.title, author: GONE.author, recordedAs: ['audio', 'ebook'], missing: ['audio', 'ebook'], suggest: ['abs:lh'] },
+      { id: DESERT.id, title: DESERT.title, author: DESERT.author, recordedAs: ['audio', 'ebook'], missing: ['audio'], found: { ebook: ['Desert Solitaire'] } }],
+    scannedBooks: [entry('abs:dune', 'Dune', 'Frank Herbert', ['audio'], DUNE.id), entry('calibre:dune', 'Dune', 'Frank Herbert', ['ebook'], DUNE.id),
+      entry('abs:lh', 'Lefthand Darkness', 'Le Guin', ['audio']), entry('calibre:lh', 'LHOD', 'Le Guin', ['ebook']), entry('calibre:sol', 'Solaris', 'Lem', ['ebook'])] }) };
+  await page.evaluate(() => closeServerScan()); await open();
+  const gk = `missingBook:the left hand of darkness#${GONE.id}`, dk = `missingBook:${DESERT.title.toLowerCase()}#${DESERT.id}`;
+  check('a missing book says which formats, and one with a format found is listed apart, saying as what',
+    /No audiobook or ebook found/.test(await row(gk).innerText()) && /No audiobook found · ebook found as “Desert Solitaire”/.test(await page.locator('#ssHalfBooks').innerText()),
+    await text('#serverScanBody'));
+  await row(gk).getByRole('button', { name: /Lefthand Darkness/ }).click(); await page.waitForTimeout(400);
+  M = matches();
+  check('a tap on a suggestion answers by server id', M.same['abs:lh'] === GONE.id && !('Lefthand Darkness' in M.same), J(M));
+  check('…its "new" row goes, and the book stays listed for the other format',
+    !(await rows()).includes('new:lefthand darkness') && /No ebook found/.test(await row(gk).innerText().catch(() => '')), J(await rows()));
+  await row(gk).getByRole('button', { name: 'On the server as…' }).click();
+  const order = await page.$$eval('#serverScanHits button', bs => bs.map(b => b.textContent));
+  check('the search offers entries in the missing format first, unmatched before matched',
+    /LHOD/.test(order[0]) && /Solaris/.test(order[1]) && /Dune.*ebook/.test(order[2]) && /Dune.*audiobook/.test(order[3]), J(order));
+  await page.locator('#serverScanHits button', { hasText: 'LHOD' }).click(); await page.waitForTimeout(400);
+  check('the last format answered, the row goes', matches().same['calibre:lh'] === GONE.id && !(await rows()).includes(gk));
+  await row(dk).getByRole('button', { name: 'Not on the server' }).click(); await page.waitForTimeout(400);
+  await row(`missingMedia:alien#${ALIEN.id}`).getByRole('button', { name: 'Not on the server' }).click(); await page.waitForTimeout(400);
+  M = matches();
+  check('"Not on the server" is saved for later scans, for the missing format only',
+    J(M.notOnServer) === J({ [DESERT.id]: ['audio'] }) && J(M.notOnServerMedia) === J([ALIEN.id]) && !(await rows()).includes(dk), J(M));
+  await row('new:solaris').getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(300);
+  check('an imported book does not carry the server ids', await page.evaluate(() => { const b = books.find(x => x.title === 'Solaris'); return !!b && !('serverIds' in b); }));
+
   await page.keyboard.press('Escape');
   check('Escape closes it', !(await page.evaluate(() => document.getElementById('serverScanModal').classList.contains('open'))));
   check('no page errors', errors.length === 0, J(errors));
