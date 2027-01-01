@@ -122,9 +122,12 @@ async function syncDevice(browser, errors) {
   }, OL_ISBN);
   check('a lookup cached before subtitles is asked again and comes back split',
     asked.length > n0 && again && again.title === 'Sapiens' && again.subtitle === 'A Brief History of Humankind', J(again));
-  const n1 = asked.length;
+  // Only this lookup's requests: the two books on the page look for their
+  // covers on Open Library in the background, on a slow run as late as here.
+  const forIsbn = () => asked.filter(u => u.includes(OL_ISBN));
+  const n1 = forIsbn().length;
   await page.evaluate(i => lookupISBN(i), OL_ISBN);
-  check('…and is cached again (no new requests)', asked.length === n1, `${asked.length - n1} requests`);
+  check('…and is cached again (no new requests)', n1 > 0 && forIsbn().length === n1, J(forIsbn().slice(n1)));
 
   // ── 3. The form ─────────────────────────────────────────────────────
   await page.click('#addBtn'); await page.waitForSelector('#modal.open');
