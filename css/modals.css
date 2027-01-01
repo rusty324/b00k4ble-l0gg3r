@@ -664,6 +664,8 @@ img.vol-row-tile { object-fit: cover; }
 .order-actions { flex-wrap: wrap; }
 
 /* Server scan (js/app/server-scan.js) */
+/* Stays in view while a long list is worked through: it holds the Undo. */
+#serverScanNote { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; position: sticky; top: -1.75rem; z-index: 2; background: var(--surface); padding: 0.5rem 0; }
 #serverScanBody .dupes-intro code { overflow-wrap: anywhere; }
 .ss-list { margin: 1rem 0; }
 .ss-list > p { margin: 0.5rem 0 0; }

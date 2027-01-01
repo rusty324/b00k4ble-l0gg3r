@@ -59,13 +59,17 @@ new books, films and shows to import with one tap, the scan's "maybe the same
 book" guesses, and the ebooks, audiobooks, films and shows it did not find on
 the server. Where the matching got it wrong, say so there ("Already in
 library…", "Not the same", "On the server as…", "Not on the server" for a
-Kindle or Audible copy): the answer goes to `scan/matches.json`, which every
+Kindle or Audible copy, "Keep mine" for an ISBN or ASIN that differs): the
+answer goes to `scan/matches.json`, which every
 later scan reads, and the title stays hidden on that device until the next
 one. A book's ebook and audiobook are looked for separately, and matches are
 kept by the server's own ids (Calibre's uuid, Audiobookshelf's item id, read
 from `absdatabase.sqlite` when the script finds it; `--abs-db` names it
 otherwise), so a changed title does not lose them. You can also edit `matches.json` on GitHub; the app
 merges with what is there, and the script only reads it.
+
+The view also adds the copies, ISBNs and ASINs the server has and the library
+lacks, one at a time or all at once, with Undo.
 
 ## Where the data lives
 

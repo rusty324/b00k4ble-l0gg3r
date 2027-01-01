@@ -323,7 +323,14 @@ books3 = [
     {'id': 10, 'title': 'Dune', 'author': 'Frank Herbert', 'copies': both[1:]},
     {'id': 11, 'title': 'Longbourn', 'author': 'Jo Baker', 'copies': both[:1]},
     {'id': 12, 'title': 'Murderbot One', 'author': 'Martha Wells', 'copies': both},
+    # The server's number for the same format: the same, as an ISBN-10, and another
+    {'id': 13, 'title': 'Same Isbn', 'author': 'Ida Num', 'copies': [{'format': 'ebook', 'isbn': '0-441-56959-5'}]},
+    {'id': 14, 'title': 'Other Isbn', 'author': 'Ida Num', 'copies': [{'format': 'ebook', 'isbn': '9780804429573'}]},
 ]
+def epub2(rel, title, author, isbn):
+    epub('../m2/' + rel, title, author, isbn)
+epub2('ebooks/Ida Num/a.epub', 'Same Isbn', 'Ida Num', '9780441569595')
+epub2('ebooks/Ida Num/b.epub', 'Other Isbn', 'Ida Num', '9780441013593')
 abs2 = tmp / 'abs2' / 'metadata'; abs2.mkdir(parents=True)
 abs_db(tmp / 'abs2' / 'config' / 'absdatabase.sqlite',
        [('item-dune', 'Frank Herbert/dune_unabr_disc', 'Dune', 'Frank Herbert', '', 'B002V1OF70', ['Scott Brick']),
@@ -344,7 +351,7 @@ out['match'] = scan2(books3)
 renamed = [{**b, 'title': 'Arrakis, a story'} if b['id'] == 10 else b for b in books3]
 out['match_renamed'] = scan2(renamed)
 msr = next(b['serverId'] for b in out['match']['scannedBooks'] if b['title'] == 'All Systems Red') if 'scannedBooks' in out['match'] else ''
-out['match_answered'] = scan2(books3, {'same': {msr: 12}, 'notOnServer': {'3': ['ebook'], '12': ['ebook']}})
+out['match_answered'] = scan2(books3, {'same': {msr: 12}, 'notOnServer': {'3': ['ebook'], '12': ['ebook']}, 'keepIds': {'14': ['isbn:9780441013593']}})
 out['isbn'] = subprocess.run([sys.executable, '-B', '-c', 'import scan_media as s; print(s.isbn13("0441569595"), s.isbn13("080442957X"))'],
                              capture_output=True, text=True, cwd=REPO).stdout.split()
 
