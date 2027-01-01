@@ -106,6 +106,8 @@ const REPORT = {
 
   // On a phone every button shows its whole label and keeps its distance.
   const desktop = page.viewportSize();
+  // Every list open: what is folded has no dependable size (WebKit skips its layout).
+  await page.evaluate(() => document.querySelectorAll('#serverScanBody .ss-list').forEach(d => { d.open = true; }));
   for (const width of [320, 393]) {
     await page.setViewportSize({ width, height: 852 }); await page.waitForTimeout(100);
     const bad = await page.evaluate(() => {
